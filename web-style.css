@@ -157,3 +157,4 @@ textarea.adm-in{min-height:96px;resize:vertical}
 .receipt-close{position:absolute;right:12px;top:10px;border:0;border-radius:50%;width:32px;height:32px;background:#dcebe1;color:#244b34;font-size:22px;line-height:1}
 @media(max-width:370px){.contest-table-head,.contest-table-row{grid-template-columns:25px minmax(0,1.1fr) 54px 58px;padding-left:6px;padding-right:6px}.contest-podium{gap:4px}.podium-slot{padding-left:3px;padding-right:3px}}
 @media(prefers-reduced-motion:reduce){.snow-scene:before,.snow-scene:after{animation:none}}
+.contest-eligibility{margin:10px 0;padding:13px 14px;border-radius:14px;border:1px solid #d7b84e66;background:linear-gradient(120deg,#123e2a,#0b2f20);color:#f5e7b6;font-size:12px;line-height:1.5}.contest-eligibility b{color:#ffdf68;font-size:14px}

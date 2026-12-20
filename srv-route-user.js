@@ -56,13 +56,44 @@ router.post('/verify-channels',enter);
 router.get('/contest',async(req,res,next)=>{try{
   const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null),endedAt=await setting('contest_ended_at',null);
   let board=[],me=null;
-  if(startedAt){const r=await query(`SELECT u.id,u.first_name,u.username,COUNT(a.id)::int AS points,MIN(a.created_at) AS first_point
-    FROM xf_activity a JOIN xf_users u ON u.id=a.user_id WHERE a.title='Task reward' AND a.created_at >= $1
-    GROUP BY u.id,u.first_name,u.username ORDER BY points DESC,first_point ASC`,[startedAt]);
-    const ranked=r.rows.map((x,i)=>({rank:i+1,userId:String(x.id),name:x.first_name||(x.username?'@'+x.username:'Player'),username:x.username||'',points:Number(x.points),you:String(x.id)===String(req.user.id)}));
-    board=ranked.slice(0,10);me=ranked.find(x=>x.you)||{rank:null,name:req.user.first_name||(req.user.username?'@'+req.user.username:'You'),username:req.user.username||'',points:0,you:true};}
-  res.json({active,startedAt,endedAt,board,me,prizes:[5000,3000,1000,200,200,200,200,200,200,200]});
+  if(startedAt){
+    const r=await query(`WITH invite_counts AS (
+        SELECT referred_by AS user_id,COUNT(*)::int AS invites
+        FROM xf_users
+        WHERE referred_by IS NOT NULL AND ref_stage >= 1
+          AND entered_at IS NOT NULL AND entered_at >= $1
+        GROUP BY referred_by
+      ), task_counts AS (
+        SELECT user_id,COUNT(*)::int AS tasks
+        FROM xf_task_submissions
+        WHERE status='approved' AND reviewed_at IS NOT NULL AND reviewed_at >= $1
+        GROUP BY user_id
+      )
+      SELECT u.id,u.first_name,u.username,
+        COALESCE(i.invites,0)::int AS invites,
+        COALESCE(t.tasks,0)::int AS tasks,
+        (COALESCE(i.invites,0)+COALESCE(t.tasks,0))::int AS points
+      FROM xf_users u
+      LEFT JOIN invite_counts i ON i.user_id=u.id
+      LEFT JOIN task_counts t ON t.user_id=u.id
+      WHERE COALESCE(i.invites,0) >= 10
+      ORDER BY points DESC,invites DESC,tasks DESC,u.created_at ASC`,[startedAt]);
+    const ranked=r.rows.map((x,i)=>({rank:i+1,userId:String(x.id),name:x.first_name||(x.username?'@'+x.username:'Player'),username:x.username||'',invites:Number(x.invites),tasks:Number(x.tasks),points:Number(x.points),you:String(x.id)===String(req.user.id)}));
+    board=ranked.slice(0,10);
+    const eligible=ranked.find(x=>x.you);
+    if(eligible) me=eligible;
+    else {
+      const own=await query(`SELECT u.id,u.first_name,u.username,
+        (SELECT COUNT(*)::int FROM xf_users f WHERE f.referred_by=u.id AND f.ref_stage>=1 AND f.entered_at IS NOT NULL AND f.entered_at >= $2) AS invites,
+        (SELECT COUNT(*)::int FROM xf_task_submissions ts WHERE ts.user_id=u.id AND ts.status='approved' AND ts.reviewed_at IS NOT NULL AND ts.reviewed_at >= $2) AS tasks
+        FROM xf_users u WHERE u.id=$1`,[req.user.id,startedAt]);
+      const x=own.rows[0]||{};
+      me={rank:null,name:x.first_name||(x.username?'@'+x.username:'You'),username:x.username||'',invites:Number(x.invites||0),tasks:Number(x.tasks||0),points:Number(x.invites||0)+Number(x.tasks||0),you:true,eligible:Number(x.invites||0)>=10};
+    }
+  }
+  res.json({active,startedAt,endedAt,board,me,minimumInvites:10,scoring:'1 point per qualified invite and 1 point per approved task completion',prizes:[5000,3000,1000,200,200,200,200,200,200,200]});
 }catch(e){next(e)}});
+
 // ---------- Telegram alerts switch ----------
 // Turning ON needs the bot to have been started (Telegram only lets a bot message people who pressed Start).
 // If it hasn't, we answer needBot and the app sends the user to the bot; /start notify then switches alerts on.

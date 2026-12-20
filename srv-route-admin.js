@@ -298,11 +298,31 @@ router.post('/withdrawals/:id/review',wrap(async(req,res)=>{
 
 // ---------- XmasFlex Bonanza ----------
 async function contestBoard(startedAt){
-  const r=await query(`SELECT u.id,u.first_name,u.username,COUNT(a.id)::int AS points
-    FROM xf_activity a JOIN xf_users u ON u.id=a.user_id
-    WHERE a.title='Task reward' AND a.created_at >= $1
-    GROUP BY u.id,u.first_name,u.username ORDER BY points DESC,MIN(a.created_at) ASC LIMIT 10`,[startedAt]);
-  return r.rows.map((x,i)=>({rank:i+1,userId:String(x.id),name:x.first_name||(x.username?'@'+x.username:'Player'),points:Number(x.points)}));
+  // Contest score = qualified invites + approved task completions since contest start.
+  // Only users with at least 10 qualified contest-period invites are eligible for ranking/prizes.
+  const r=await query(`WITH invite_counts AS (
+      SELECT referred_by AS user_id,COUNT(*)::int AS invites
+      FROM xf_users
+      WHERE referred_by IS NOT NULL AND ref_stage >= 1
+        AND entered_at IS NOT NULL AND entered_at >= $1
+      GROUP BY referred_by
+    ), task_counts AS (
+      SELECT user_id,COUNT(*)::int AS tasks
+      FROM xf_task_submissions
+      WHERE status='approved' AND reviewed_at IS NOT NULL AND reviewed_at >= $1
+      GROUP BY user_id
+    )
+    SELECT u.id,u.first_name,u.username,
+      COALESCE(i.invites,0)::int AS invites,
+      COALESCE(t.tasks,0)::int AS tasks,
+      (COALESCE(i.invites,0)+COALESCE(t.tasks,0))::int AS points
+    FROM xf_users u
+    LEFT JOIN invite_counts i ON i.user_id=u.id
+    LEFT JOIN task_counts t ON t.user_id=u.id
+    WHERE COALESCE(i.invites,0) >= 10
+    ORDER BY points DESC,invites DESC,tasks DESC,u.created_at ASC
+    LIMIT 10`,[startedAt]);
+  return r.rows.map((x,i)=>({rank:i+1,userId:String(x.id),name:x.first_name||(x.username?'@'+x.username:'Player'),username:x.username||'',invites:Number(x.invites),tasks:Number(x.tasks),points:Number(x.points)}));
 }
 router.get('/contest',wrap(async(req,res)=>{
   const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null),endedAt=await setting('contest_ended_at',null);

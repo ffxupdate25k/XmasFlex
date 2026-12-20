@@ -9,8 +9,11 @@ const cfg = require('./srv-config');
 const { query, tx } = require('./srv-db');
 const { HttpError } = require('./srv-errors');
 const { call } = require('./srv-telegram');
+const { notifyUser } = require('./srv-notify');
+const referral = require('./srv-referral');
 
-const notify = (id, text) => call('sendMessage', { chat_id: id, text }).catch(() => {});
+const notify = (id, text) => call('sendMessage', { chat_id: id, text }).catch(() => {}); // admins only
+const alertUser = notifyUser; // users: honours their notification switch
 const naira = (n) => '₦' + Number(n || 0).toLocaleString('en-NG');
 const limitError = () => { const e = new HttpError(404, 'This task has reached its completion limit.'); e.limitReached = true; return e; };
 
@@ -35,6 +38,7 @@ async function run(taskId, fn) {
   let out;
   try { out = await tx(fn); }
   catch (e) { if (e.limitReached) await query('DELETE FROM xf_tasks WHERE id=$1', [taskId]).catch(() => {}); throw e; }
+  if (out && out.refEvent) referral.announce(out.refEvent);
   if (out && out.exhausted) await query('DELETE FROM xf_tasks WHERE id=$1', [taskId]).catch(() => {});
   return out;
 }
@@ -50,7 +54,9 @@ async function pay(q, task, userId, submissionId) {
   if (!up.rowCount) throw new HttpError(409, 'Task already claimed.');
   await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Task reward',$2,$3)", [userId, task.title, task.reward]);
   const lim = Number(task.max_completions || 0);
-  return { balance: Number(up.rows[0].balance), reward: Number(task.reward), exhausted: lim > 0 && (await claimsOf(q, task.id)) >= lim };
+  const exhausted = lim > 0 && (await claimsOf(q, task.id)) >= lim;
+  const refEvent = await referral.afterTask(q, userId); // two-step referrals: pays the inviter once enough tasks are done
+  return { balance: Number(up.rows[0].balance), reward: Number(task.reward), exhausted, refEvent };
 }
 
 // auto / referral: nothing to wait for, check then pay.
@@ -128,8 +134,8 @@ async function reviewScreenshot(id, adminId, action, note) {
     return { ...paid, exhausted: false };
   }).catch(async (e) => { if (e.limitReached && info.taskId) await query('DELETE FROM xf_tasks WHERE id=$1', [info.taskId]).catch(() => {}); throw e; });
   if (info.exhausted) await query('DELETE FROM xf_tasks WHERE id=$1', [info.taskId]).catch(() => {});
-  if (action === 'reject') notify(info.userId, `❌ Your screenshot for “${info.title}” was rejected.${note ? '\n\nReason: ' + note : ''}\n\nYou can upload a new screenshot from the Earn page.`);
-  else notify(info.userId, `✅ Your screenshot for “${info.title}” was approved. ${naira(info.reward)} was added to your balance.`);
+  if (action === 'reject') alertUser(info.userId, `❌ Your screenshot for “${info.title}” was rejected.${note ? '\n\nReason: ' + note : ''}\n\nYou can upload a new screenshot from the Earn page.`);
+  else alertUser(info.userId, `✅ Your screenshot for “${info.title}” was approved. ${naira(info.reward)} was added to your balance.`);
   return out;
 }
 

@@ -16,12 +16,16 @@ const stopTimer=id=>{const t=timers.get(id);if(t){clearInterval(t);timers.delete
 function openLink(raw){
   let u=String(raw||'').trim();if(!u)return false;
   if(/^@?[A-Za-z0-9_]{5,32}$/.test(u))u='https://t.me/'+u.replace(/^@/,'');
+  if(/^(t|telegram)\.me\//i.test(u))u='https://'+u;
+  if(!/^https?:\/\//i.test(u))return false;
   try{
     if(/^https?:\/\/(www\.)?(t|telegram)\.me\//i.test(u)&&tg?.openTelegramLink)tg.openTelegramLink(u);
     else if(tg?.openLink)tg.openLink(u);
     else window.open(u,'_blank','noopener');
     return true;
-  }catch{return false}
+  }catch{
+    try{window.open(u,'_blank','noopener');return true}catch{return false}
+  }
 }
 
 // Shrinks a screenshot in the browser (max 1280px, JPEG) so phone photos upload quickly.
@@ -106,9 +110,10 @@ export function createTasks({refresh}){
     },1000));
   }
   function pickScreenshot(task){
-    const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
+    const inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(inp);
     inp.onchange=async()=>{
-      const f=inp.files&&inp.files[0];if(!f)return;
+      const f=inp.files&&inp.files[0];inp.remove();if(!f)return;
       try{
         const data=await compress(f);
         const m=document.createElement('div');m.className='xt-modal';
@@ -123,19 +128,20 @@ export function createTasks({refresh}){
       }catch(err){toast(err.message)}
     };
     inp.click();
+    setTimeout(()=>{if(!(inp.files&&inp.files.length))inp.remove()},120000);
   }
   function bind(){
     if(bound)return;bound=true;
     tabsEl().addEventListener('click',e=>{const b=e.target.closest('[data-phase]');if(!b||b.dataset.phase===active)return;tap();active=b.dataset.phase;draw()});
     listEl().addEventListener('click',async e=>{
       const btn=e.target.closest('button[data-act]');if(!btn)return;
-      const task=tasks.find(x=>x.id===Number(btn.dataset.id));if(!task)return;tap();
+      const task=tasks.find(x=>String(x.id)===String(btn.dataset.id));if(!task)return;tap();
       try{
         if(btn.dataset.act==='open'){if(!openLink(task.link))toast('Unable to open this link.');return}
         if(btn.dataset.act==='shot')return pickScreenshot(task);
         if(btn.dataset.act==='verify'){btn.disabled=true;return await reward(await api('/tasks/'+task.id+'/claim','POST',{}))}
         if(btn.dataset.act==='start'){
-          btn.disabled=true;if(task.link)openLink(task.link);
+          btn.disabled=true;if(task.link&&!openLink(task.link))toast('Unable to open this link. Copy it from the task and try again.');
           const r=await api('/tasks/'+task.id+'/start','POST',{});
           task.status='pending';task.remaining_seconds=r.remaining_seconds;draw();
         }

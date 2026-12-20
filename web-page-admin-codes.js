@@ -1,4 +1,4 @@
-import {A,esc,money,fail,ok,ask,when,toast} from './web-admin-ui.js';
+import {A,esc,money,fail,ok,ask,when,toast,copy} from './web-admin-ui.js';
 const rand=()=>'XMAS'+Math.random().toString(36).slice(2,7).toUpperCase();
 export default{async render(el){
   async function draw(){
@@ -13,7 +13,7 @@ export default{async render(el){
     el.querySelector('#gen').onclick=()=>{el.querySelector('#gc').value=rand()};
     el.querySelector('#mk').onclick=async()=>{try{await A.post('/gift-codes',{code:el.querySelector('#gc').value,reward:Number(el.querySelector('#gr').value),uses:Number(el.querySelector('#gu').value)});ok('Code created');draw()}catch(e){fail(e)}};
     el.querySelectorAll('[data-tog]').forEach(b=>b.onchange=async()=>{try{const r=await A.post('/gift-codes/'+encodeURIComponent(b.dataset.tog)+'/toggle');toast(r.active?'Code enabled':'Code disabled');draw()}catch(e){fail(e);draw()}});
-    el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>navigator.clipboard.writeText(b.dataset.copy).then(()=>toast('Copied')).catch(()=>{}));
+    el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy));
     el.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!(await ask('Delete this code and its redemption history?')))return;try{await A.del('/gift-codes/'+encodeURIComponent(b.dataset.del));ok('Deleted');draw()}catch(e){fail(e)}});
   }
   await draw();

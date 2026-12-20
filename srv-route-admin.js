@@ -4,7 +4,7 @@ const cfg=require('./srv-config');const {query,tx,setting,setSetting,audit}=requ
 const {call}=require('./srv-telegram');const broadcast=require('./srv-broadcast');
 const taskSvc=require('./srv-tasks');const {categorizeTask,normalizeChat,normalizeLink}=require('./srv-task-rules');
 const wrap=fn=>(req,res,next)=>fn(req,res).catch(next);
-const notifyUser=(id,text)=>call('sendMessage',{chat_id:id,text}).catch(()=>{});
+const {notifyUser}=require('./srv-notify'); // honours the user's alerts switch
 const isId=v=>/^\d{1,15}$/.test(String(v));
 const clean=(v,n)=>String(v??'').trim().slice(0,n);
 
@@ -30,11 +30,13 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_bonus','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name'];
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name'];
 router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
-  for(const k of ['referral_bonus','daily_withdrawal_limit','minimum_tasks'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0)throw new HttpError(400,'Numeric settings must be zero or higher.');await setSetting(k,v)}
+  if(b.referral_mode!==undefined){if(!['one','two'].includes(b.referral_mode))throw new HttpError(400,'Referral reward must be one step or two steps.');await setSetting('referral_mode',b.referral_mode)}
+  if(b.referral_tasks_required!==undefined){const v=Number(b.referral_tasks_required);if(!Number.isSafeInteger(v)||v<1)throw new HttpError(400,'Required tasks must be 1 or more.');await setSetting('referral_tasks_required',v)}
+  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_tasks'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0)throw new HttpError(400,'Numeric settings must be zero or higher.');await setSetting(k,v)}
   for(const k of ['withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
   if(b.welcome_text!==undefined)await setSetting('welcome_text',clean(b.welcome_text,500));
   if(b.app_name!==undefined)await setSetting('app_name',clean(b.app_name,60)||'Xmas Flex');

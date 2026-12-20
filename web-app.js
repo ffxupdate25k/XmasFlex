@@ -2,19 +2,174 @@ import {api,money,esc,toast} from './web-api.js';
 import {openAdmin} from './web-page-admin.js';
 import {createTasks} from './web-tasks.js';
 const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor?.('#f8f7fc');}
-let state={user:null,selectedNetwork:'MTN',selectedAmount:300,tasks:[],admin:false,channels:[]};const $=id=>document.getElementById(id);
-function nav(page){if(page==='admin'&&!state.admin)return;if(page==='admin'&&state.admin)openAdmin();document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===page));}
+let state={user:null,selectedNetwork:'MTN',selectedAmount:300,tasks:[],admin:false,channels:[],gated:false,notif:{enabled:false,botStarted:false,botLink:''},referral:null};
+const $=id=>document.getElementById(id);
+
+/* ---------- navigation ---------- */
+function nav(page){
+  if(state.gated&&page!=='channels')return;                 // must join the required channels first
+  if(page==='admin'&&!state.admin)return;
+  if(page==='admin'&&state.admin)openAdmin();
+  document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===page));
+  document.querySelectorAll('[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===page));
+}
+function setGated(on){state.gated=on;$('bottomNav').hidden=on}
+
+/* ---------- renderers ---------- */
 function activity(items){return items.length?items.slice(0,3).map(a=>{const d=a.created_at?new Date(a.created_at):null;const when=d&&!Number.isNaN(d.getTime())?d.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';const title=String(a.title||'Reward');const symbol=/withdraw/i.test(title)?'↗':/referral/i.test(title)?'♧':/task/i.test(title)?'✦':/gift/i.test(title)?'♔':'☎';return `<div class="item activity-item"><div class="itemicon">${symbol}</div><div class="grow"><b>${esc(title)}${a.description&&/reward/i.test(title)?` (${esc(a.description)})`:''}</b><div class="muted">${esc(when)}</div></div><b class="reward">${Number(a.amount)>=0?'+':''}${money(a.amount)}</b></div>`}).join(''):'<div class="empty">No recent activity yet.</div>'}
 function withdrawals(items){return items.length?items.map(w=>`<div class="item"><div class="grow"><b>${esc(w.network)} · ${money(w.amount)}</b><div class="muted">${esc(w.phone)} · ${new Date(w.created_at).toLocaleDateString()}</div></div><span class="pill">${esc(w.status)}</span></div>`).join(''):'<div class="empty">No withdrawal requests yet.</div>'}
-async function refresh(){const d=await api('/me');state.user=d.user;state.admin=Boolean(d.isAdmin);const u=d.user;$('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);$('refsCount').textContent=u.referrals;$('qualifiedCount').textContent=u.referrals;$('inviteCount').textContent=u.referrals;$('inviteQualified').textContent=u.referrals;$('earnedSmall').textContent=money(u.totalEarned);$('walletEarned').textContent=money(u.totalEarned);$('refEarned').textContent=money(u.referrals*(Number(d.settings.referralBonus)||0));$('profileCode').textContent=u.referralCode||'—';$('refCode').textContent=u.referralCode||'—';$('profileBonus').textContent=money(d.settings.referralBonus)+' per qualified friend';$('profileJoined').textContent=u.joinedAt?new Date(u.joinedAt).toLocaleDateString(): '—';$('welcomeName').textContent=u.username||u.firstName||'friend';$('homeAvatar').textContent=(u.firstName||u.username||'U').charAt(0).toUpperCase();$('profileAvatar').textContent=(u.firstName||u.username||'U').charAt(0).toUpperCase();$('welcomeText').textContent=d.settings.welcome||'Small tasks. Real airtime. Stay connected.';$('homeBonus').textContent=money(d.settings.referralBonus)+' per friend';$('brandName').textContent=d.settings.appName||'Xmas Flex';state.channels=d.settings.requiredChannels||[];$('withdrawBalance').textContent=money(u.balance);$('profileName').textContent=[u.firstName,u.lastName].filter(Boolean).join(' ')||'User';$('profileId').textContent='Telegram ID: '+u.id;$('refLink').value=u.referralLink||'Set PUBLIC_URL to enable referrals';$('refBonus').textContent=money(d.settings.referralBonus);$('recent').innerHTML=activity(d.activities);$('withdrawHistory').innerHTML=withdrawals(d.withdrawals);$('profileAdminBtn').classList.toggle('hidden',!d.isAdmin);}
+
+// Explains the reward the admin configured (one step or two steps).
+function referralTexts(r,bonus){
+  if(r&&r.mode==='two'){
+    return {
+      short:`${money(r.step1)} + ${money(r.step2)} per friend`,
+      notice:`✧ &nbsp; Earn <b>${money(r.step1)}</b> when a friend opens your link, joins all the required channels and enters the app, then <b>${money(r.step2)}</b> more when they complete <b>${r.tasksRequired}</b> task${r.tasksRequired===1?'':'s'}. Paid straight to your balance.`,
+      steps:[['1','Share your link'],['2','Friend joins all channels'],['3','You get '+money(r.step1)],['4','Friend does '+r.tasksRequired+' task'+(r.tasksRequired===1?'':'s')+': +'+money(r.step2)]],
+      card:`Share your link. You earn ${money(r.step1)} when a friend joins, and ${money(r.step2)} more when they finish ${r.tasksRequired} task${r.tasksRequired===1?'':'s'}.`
+    };
+  }
+  const b=r?r.oneStep:bonus;
+  return {
+    short:`${money(b)} per friend`,
+    notice:`✧ &nbsp; Earn <b>${money(b)}</b> for every friend who opens your link, joins all the required channels and enters the app. Paid once, straight to your balance.`,
+    steps:[['1','Share your link'],['2','Friend joins all channels'],['3','You get '+money(b)]],
+    card:`Share your link. ${money(b)} lands in your balance the moment a friend joins all channels and enters the app.`
+  };
+}
+function referralList(list,r){
+  if(!list.length)return '<div class="empty">Your referral activity will appear here.</div>';
+  const need=r&&r.mode==='two'?r.tasksRequired:0;
+  return list.map(x=>{
+    let badge,hint;
+    if(x.stage>=2){badge='Completed';hint=r&&r.mode==='two'?'Both rewards paid':'Reward paid'}
+    else if(x.stage===1){badge='Step 1 paid';hint=`${Math.min(x.done,need)}/${need} tasks done`}
+    else{badge='Waiting';hint='Needs to join all channels and enter the app'}
+    return `<div class="item ref-row"><div class="itemicon">♧</div><div class="grow"><b>${esc(x.name)}</b><small class="muted">${esc(hint)}</small></div><span class="pill">${badge}</span></div>`;
+  }).join('');
+}
+function drawNotif(){
+  const on=!!(state.notif.enabled);
+  $('notifSw').classList.toggle('on',on);$('notifRow').setAttribute('aria-checked',on?'true':'false');
+  $('notifHint').textContent=on?'On: payouts, referral rewards and approvals':'Off: tap to turn on (you will be asked to start the bot)';
+}
+
+async function refresh(){
+  const d=await api('/me');state.user=d.user;state.admin=Boolean(d.isAdmin);const u=d.user;
+  state.referral=d.settings.referral;state.notif=d.notifications;
+  const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
+  $('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);
+  $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
+  $('qualifiedCount').textContent=u.referrals;$('inviteQualified').textContent=u.referrals;
+  $('earnedSmall').textContent=money(u.totalEarned);$('walletEarned').textContent=money(u.totalEarned);
+  $('refEarned').textContent=money(u.referralEarned);
+  $('profileCode').textContent=u.referralCode||'—';$('refCode').textContent=u.referralCode||'—';
+  $('profileBonus').textContent=rt.short;$('homeBonus').textContent=rt.short;$('homeInviteText').textContent=rt.card;
+  $('refNotice').innerHTML=rt.notice;
+  $('refSteps').style.gridTemplateColumns=`repeat(${rt.steps.length>3?2:3},1fr)`;
+  $('refSteps').innerHTML=rt.steps.map(([n,t])=>`<div><b>${n}</b><span>${esc(t)}</span></div>`).join('');
+  $('refList').innerHTML=referralList(d.referralsList||[],d.settings.referral);
+  $('profileJoined').textContent=u.joinedAt?new Date(u.joinedAt).toLocaleDateString():'—';
+  $('profileInviter').textContent=u.invitedBy||'—';
+  $('welcomeName').textContent=u.username||u.firstName||'friend';
+  $('homeAvatar').textContent=(u.firstName||u.username||'U').charAt(0).toUpperCase();$('profileAvatar').textContent=(u.firstName||u.username||'U').charAt(0).toUpperCase();
+  $('welcomeText').textContent=d.settings.welcome||'Small tasks. Real airtime. Stay connected.';
+  $('brandName').textContent=d.settings.appName||'Xmas Flex';state.channels=d.settings.requiredChannels||[];
+  $('withdrawBalance').textContent=money(u.balance);
+  $('profileName').textContent=[u.firstName,u.lastName].filter(Boolean).join(' ')||'User';$('profileId').textContent='Telegram ID: '+u.id;
+  $('refLink').value=u.referralLink||'Referral link unavailable. Ask the admin to set the bot up.';
+  const pend=money(d.stats.pending),red=money(d.stats.redeemed);
+  $('homePending').textContent=pend;$('homeRedeemed').textContent=red;$('wPending').textContent=pend;$('wReview').textContent=pend;$('wReserved').textContent=pend;$('wRedeemed').textContent=red;$('wRedeemed2').textContent=red;
+  $('recent').innerHTML=activity(d.activities);$('withdrawHistory').innerHTML=withdrawals(d.withdrawals);
+  $('profileAdminBtn').classList.toggle('hidden',!d.isAdmin);
+  drawNotif();
+}
 function renderNetworks(){ $('networks').innerHTML=['MTN','Airtel','Glo','9mobile'].map(n=>`<button class="network ${state.selectedNetwork===n?'selected':''}" data-net="${n}">${n}</button>`).join('');document.querySelectorAll('[data-net]').forEach(b=>b.onclick=()=>{state.selectedNetwork=b.dataset.net;renderNetworks()});}
 function renderAmounts(){ $('amounts').innerHTML=[300,500,1000,2000,5000].map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);renderAmounts()});}
+function chanName(c){return String(c.channel).replace(/^https?:\/\/(www\.)?t\.me\//i,'').replace(/^@/,'').replace(/[?#].*$/,'')}
+function renderChannels(list){$('channelList').innerHTML=list.map(c=>`<div class="item channel-item"><div class="itemicon">➤</div><div class="grow"><b>${esc(c.channel)}</b><div class="muted">${c.joined?'Joined ✓':'Not joined yet'}</div></div><button class="btn small secondary" data-join="${esc(chanName(c))}">Join</button></div>`).join('')}
+
+/* ---------- Telegram helpers ---------- */
+function openTg(url){try{if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,'_blank','noopener')}catch{window.open(url,'_blank','noopener')}}
+async function copyText(text){
+  try{await navigator.clipboard.writeText(text);return true}catch{}
+  try{const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;left:-9999px;opacity:0';document.body.appendChild(t);t.select();t.setSelectionRange(0,text.length);const ok=document.execCommand('copy');t.remove();return ok}catch{return false}
+}
+
+/* ---------- Telegram alerts (Profile) ---------- */
+let notifPoll=null;
+function startPollingNotif(){
+  clearInterval(notifPoll);let n=0;
+  notifPoll=setInterval(async()=>{
+    n++;
+    try{const s=await api('/notifications');state.notif=s;drawNotif();if(s.enabled){clearInterval(notifPoll);toast('Notifications enabled ✅')}}catch{}
+    if(n>40)clearInterval(notifPoll);
+  },3000);
+}
+function askStartBot(link){
+  const m=document.createElement('div');m.className='xt-modal';
+  m.innerHTML=`<div class="xt-sheet"><b>Start the bot first</b><div class="muted">To receive notifications, open the bot and tap <b>Start</b>. Notifications turn on as soon as the bot starts. The app keeps working either way.</div><div class="xt-pair"><button class="btn secondary" id="nbNo">Not now</button><button class="btn" id="nbGo">Start the bot</button></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#nbNo').onclick=()=>m.remove();
+  m.querySelector('#nbGo').onclick=()=>{m.remove();openTg(link);startPollingNotif()};
+}
+async function toggleNotifications(){
+  const want=!state.notif.enabled;
+  try{
+    const r=await api('/notifications','POST',{enabled:want});
+    if(r.needBot){askStartBot(r.botLink);return}
+    state.notif.enabled=r.enabled;drawNotif();
+    toast(r.enabled?'Notifications turned on.':'Notifications turned off.');
+  }catch(e){toast(e.message)}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.user)api('/notifications').then(s=>{state.notif=s;drawNotif()}).catch(()=>{})});
+
+/* ---------- wiring ---------- */
 const tasksUI=createTasks({refresh:()=>refresh()});
 const loadTasks=()=>tasksUI.load();
-document.addEventListener('click',e=>{const wt=e.target.closest('[data-wallet-tab]');if(wt){document.querySelectorAll('[data-wallet-tab]').forEach(x=>x.classList.toggle('selected',x===wt));$('walletForm').classList.toggle('hidden',wt.dataset.walletTab!=='payouts');$('withdrawHistory').classList.toggle('hidden',wt.dataset.walletTab==='earnings');}const b=e.target.closest('[data-go]');if(b)nav(b.dataset.go);});
-$('theme').onclick=()=>toast('You are all caught up.');
+document.addEventListener('click',e=>{
+  const wt=e.target.closest('[data-wallet-tab]');
+  if(wt){document.querySelectorAll('[data-wallet-tab]').forEach(x=>x.classList.toggle('selected',x===wt));$('walletForm').classList.toggle('hidden',wt.dataset.walletTab!=='payouts');$('withdrawHistory').classList.toggle('hidden',wt.dataset.walletTab==='earnings');}
+  const j=e.target.closest('[data-join]');if(j){openTg('https://t.me/'+j.dataset.join);return}
+  const b=e.target.closest('[data-go]');if(b)nav(b.dataset.go);
+});
+$('theme').onclick=()=>{nav('profile');toast(state.notif.enabled?'Telegram alerts are on. You can change this below.':'Telegram alerts are off. Turn them on below.')};
+$('notifRow').onclick=toggleNotifications;
 $('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{network:state.selectedNetwork,amount:state.selectedAmount,phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';await refresh()}catch(e){toast(e.message)}};
-function renderChannels(list){$('channelList').innerHTML=list.map(c=>{const name=String(c.channel).replace(/^https?:\/\/(www\.)?t\.me\//i,'').replace(/^@/,'').replace(/[?#].*$/,'');return `<div class="item channel-item"><div class="itemicon">➤</div><div class="grow"><b>${esc(c.channel)}</b><div class="muted">${c.joined?'Joined':'Not joined yet'}</div></div><a class="btn small secondary" href="https://t.me/${esc(name)}" target="_blank" rel="noopener">Join</a></div>`}).join('')}
-$('verifyChannels').onclick=async()=>{try{const v=await api('/verify-channels','POST',{});if(v.ok){toast('Verified! Welcome to '+($('brandName').textContent||'the app'));nav('home')}else{renderChannels(v.channels);toast('Join all required channels first')}}catch(e){toast(e.message)}};$('giftBtn').onclick=async()=>{try{const d=await api('/gift/claim','POST',{code:$('giftCode').value});toast('Gift claimed: '+money(d.reward));$('giftCode').value='';await refresh()}catch(e){toast(e.message)}};
-$('copyRef').onclick=async()=>{try{await navigator.clipboard.writeText($('refLink').value);toast('Invite link copied')}catch(e){toast('Could not copy link')}};$('shareRef').onclick=()=>{const url=$('refLink').value;if(navigator.share)navigator.share({title:'Join Xmas Flex',url}).catch(()=>{});else $('copyRef').click()};$('walletGetAirtime').onclick=()=>{document.querySelector('[data-wallet-tab=\"payouts\"]').click();$('walletForm').scrollIntoView({behavior:'smooth'})};$('logoutBtn').onclick=()=>{if(tg?.close)tg.close();else location.reload()};$('channelLogout').onclick=()=>{if(tg?.close)tg.close();};
-(async()=>{try{if(!tg?.initData)throw Error('Open this Mini App from your Telegram bot.');await refresh();await loadTasks();$('loading').remove();$('app').hidden=false;$('bottomNav').hidden=false;renderNetworks();renderAmounts();$('walletForm').classList.add('hidden');$('withdrawHistory').classList.add('hidden');if(state.channels.length){const v=await api('/verify-channels','POST',{});if(!v.ok){renderChannels(v.channels);nav('channels')}else nav('home')}}catch(e){$('loading').innerHTML='<div class="loader-mark">XF</div><b class="loading-title">Could not open dashboard</b><p>'+esc(e.message)+'</p><button class="btn" id="retryLoad">Try again</button><small>Check your bot token, database connection and Mini App setup.</small>';document.getElementById('retryLoad').onclick=()=>location.reload()}})();
+
+// Reaching the dashboard: the server re-checks the required channels and, the first time, pays the inviter.
+async function enterApp(){
+  const v=await api('/enter','POST',{});
+  if(!v.ok){renderChannels(v.channels);setGated(true);nav('channels');return false}
+  setGated(false);return true;
+}
+$('verifyChannels').onclick=async()=>{
+  const btn=$('verifyChannels');btn.disabled=true;
+  try{
+    const v=await api('/enter','POST',{});
+    if(v.ok){setGated(false);toast('Verified! Welcome to '+($('brandName').textContent||'the app'));nav('home');refresh().catch(()=>{});loadTasks().catch(()=>{})}
+    else{renderChannels(v.channels);toast('Join all required channels first')}
+  }catch(e){toast(e.message)}
+  btn.disabled=false;
+};
+$('giftBtn').onclick=async()=>{try{const d=await api('/gift/claim','POST',{code:$('giftCode').value});toast('Gift claimed: '+money(d.reward));$('giftCode').value='';await refresh()}catch(e){toast(e.message)}};
+function refUrl(){const v=$('refLink').value;return /^https?:\/\//.test(v)?v:''}
+$('copyRef').onclick=async()=>{const url=refUrl();if(!url)return toast('Your invite link is not ready yet.');toast(await copyText(url)?'Invite link copied':'Could not copy link. Press and hold the link to copy it.')};
+$('shareRef').onclick=()=>{
+  const url=refUrl();if(!url)return toast('Your invite link is not ready yet.');
+  const text='Join Xmas Flex and earn free airtime! 🎄';
+  if(tg?.openTelegramLink)openTg('https://t.me/share/url?url='+encodeURIComponent(url)+'&text='+encodeURIComponent(text));
+  else if(navigator.share)navigator.share({title:'Join Xmas Flex',text,url}).catch(()=>{});
+  else $('copyRef').click();
+};
+$('walletGetAirtime').onclick=()=>{document.querySelector('[data-wallet-tab="payouts"]').click();$('walletForm').scrollIntoView({behavior:'smooth'})};
+$('logoutBtn').onclick=()=>{if(tg?.close)tg.close();else location.reload()};
+$('channelLogout').onclick=()=>{if(tg?.close)tg.close();};
+
+(async()=>{try{
+  if(!tg?.initData)throw Error('Open this Mini App from your Telegram bot.');
+  await refresh();await loadTasks();
+  $('loading').remove();$('app').hidden=false;$('bottomNav').hidden=false;
+  renderNetworks();renderAmounts();$('walletForm').classList.add('hidden');$('withdrawHistory').classList.add('hidden');
+  if(await enterApp()){await refresh();nav('home')}
+}catch(e){$('loading').innerHTML='<div class="loader-mark">XF</div><b class="loading-title">Could not open dashboard</b><p>'+esc(e.message)+'</p><button class="btn" id="retryLoad">Try again</button><small>Check your bot token, database connection and Mini App setup.</small>';document.getElementById('retryLoad').onclick=()=>location.reload()}})();

@@ -43,6 +43,18 @@ async function init(){
  CREATE UNIQUE INDEX IF NOT EXISTS xf_submissions_active_uniq ON xf_task_submissions(task_id,user_id) WHERE status IN ('pending','approved');
  CREATE INDEX IF NOT EXISTS xf_submissions_status_idx ON xf_task_submissions(status,id);
  UPDATE xf_tasks SET sort_order=id WHERE sort_order=0;`);
+ // Referral steps + Telegram alerts (v2).
+ await query(`ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS ref_stage SMALLINT NOT NULL DEFAULT 0;
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS entered_at TIMESTAMPTZ;
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS pending_ref BIGINT;
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS bot_started BOOLEAN NOT NULL DEFAULT FALSE;
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS notify_on BOOLEAN NOT NULL DEFAULT TRUE;
+ CREATE INDEX IF NOT EXISTS xf_users_referred_by_idx ON xf_users(referred_by);`);
+ if(!(await query("SELECT 1 FROM xf_settings WHERE key='refs_v2'")).rowCount){ // one time: everyone already in the app is "entered", and referrals paid under the old rules are finished
+  await query('UPDATE xf_users SET entered_at=created_at WHERE entered_at IS NULL');
+  await query('UPDATE xf_users SET ref_stage=2 WHERE referred_by IS NOT NULL');
+  await query("INSERT INTO xf_settings(key,value) VALUES('refs_v2','true') ON CONFLICT(key) DO NOTHING");
+ }
  const migrated=await query("SELECT 1 FROM xf_settings WHERE key='tasks_v2'");
  if(!migrated.rowCount){ // one time: the old 'referral' task type becomes the 'referral' verification
   await query("UPDATE xf_tasks SET verify_type='referral' WHERE task_type='referral'");
@@ -50,7 +62,7 @@ async function init(){
  }
  for(const t of (await query('SELECT id,verify_type,link FROM xf_tasks')).rows){const c=categorizeTask(t);await query('UPDATE xf_tasks SET category=$2 WHERE id=$1 AND category<>$2',[t.id,c])}
  await query("UPDATE xf_broadcasts SET status='error' WHERE status='running'");
- const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_tasks:0,withdrawals_enabled:true,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[]};
+ const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_tasks:0,withdrawals_enabled:true,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");
  const c=await query('SELECT COUNT(*)::int n FROM xf_tasks');

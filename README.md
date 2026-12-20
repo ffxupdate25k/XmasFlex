@@ -20,9 +20,11 @@ This project follows the same flat-file `srv-*` / `web-*` layout as the sample Z
    - `DATABASE_URL`: PostgreSQL connection string.
    - `PUBLIC_URL`: public HTTPS URL of this service.
    - `ADMIN_IDS`: comma-separated Telegram user IDs. Defaults to `7995243814`.
+   - `BOT_USERNAME` (optional): looked up from Telegram automatically if not set. `MINIAPP_SHORTNAME` (optional): only if you use a named Mini App link (`t.me/Bot/short?startapp=`).
 4. Build command: `npm install`
 5. Start command: `npm start`
 6. In BotFather, configure the Mini App domain to match `PUBLIC_URL` if required by Telegram.
+7. **Referral links need a Main Mini App.** The link `https://t.me/YourBot?startapp=ref_ID` only opens the Mini App (and passes the inviter) when the bot has a *Main Mini App*: BotFather → your bot → Bot Settings → Configure Mini App → Enable Mini App → set the URL to `PUBLIC_URL`. Without it the link just opens the chat and no inviter reaches the app.
 
 The server creates the PostgreSQL tables automatically on first start. Do not share your bot token or database URL.
 
@@ -54,3 +56,15 @@ Every task has a **verification type**:
 Shared NexBit features: tasks are grouped into phases (Telegram → Telegram Bot → External Link) that the user works through in order, with an automatic move to the next phase; the phase is derived from the link, never picked by hand; finished tasks disappear and an "all done" message appears; **maximum users per task** (0 = unlimited, the task is removed automatically when full); **Move Up / Move Down** ordering saved instantly; edit, pause/resume and delete.
 
 New files: `srv-task-rules.js`, `srv-tasks.js`, `srv-route-proof.js`, `web-tasks.js`, `web-page-admin-proofs.js`. The database migrates itself on start (new `xf_tasks` columns and the `xf_task_submissions` table); existing tasks and claims are kept.
+
+
+## Referral rewards (Admin → Settings → Referral reward)
+The invite link is `https://t.me/<bot>?startapp=ref_<telegram id>`. The inviter is recorded the moment the friend opens the Mini App, but **nothing is paid until the friend has joined every required channel and reached the dashboard** (the server re-checks channel membership itself).
+- **One step**: the full reward (*Reward*) drops once, at that moment.
+- **Two steps**: *Step 1* drops at that moment; *Step 2* drops when the friend has completed *N* tasks (you choose N). Any completed task counts.
+- Switching the mode later only affects rewards not yet paid. Users referred before this update count as already paid.
+- A friend can be attached to an inviter only until they first reach the dashboard (so existing users can't be re-assigned, and a friend who met the bot first via `t.me/<bot>?start=ref_ID` still counts).
+- **Invited** = friends who opened your link, **Qualified** = friends who passed step 1. The "invite a friend" task needs one qualified friend.
+
+## Telegram alerts (Profile → Telegram alerts)
+Telegram only lets a bot message people who pressed *Start*. Turning alerts on for a user who hasn't started the bot shows a "Start the bot first" prompt that opens `t.me/<bot>?start=notify`; as soon as the bot receives that, alerts switch on. Alerts cover referral rewards, screenshot approvals and withdrawal decisions. With alerts off (or the bot blocked) everything else in the app works exactly the same; the bot just stays quiet. Admin broadcasts and direct admin messages are sent regardless.

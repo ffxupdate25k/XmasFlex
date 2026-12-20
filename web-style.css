@@ -60,3 +60,10 @@ textarea.adm-in{min-height:96px;resize:vertical}
 .xt-sheet{background:var(--panel);border-radius:20px;padding:16px;max-width:420px;width:100%;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .xt-sheet img{width:100%;max-height:60vh;object-fit:contain;border-radius:12px;background:var(--panel2)}
 .xt-sheet .xt-pair .btn{flex:1}
+
+/* Telegram alerts switch (Profile) */
+.tgl{display:inline-block;width:46px;height:27px;border-radius:30px;background:#d6d3e6;position:relative;flex:0 0 46px;transition:.2s}
+.tgl:before{content:"";position:absolute;width:21px;height:21px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px #0003}
+.tgl.on{background:var(--purple)}
+.tgl.on:before{transform:translateX(19px)}
+.ref-row small{display:block}

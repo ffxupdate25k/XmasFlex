@@ -1,6 +1,8 @@
 const { Pool } = require('pg');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL && !/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL) ? { rejectUnauthorized:false } : false });
 const query=(sql,args=[])=>pool.query(sql,args);
+// Run fn(q) on ONE dedicated connection inside a transaction (pool.query would use a different connection per call).
+async function tx(fn){const c=await pool.connect();try{await c.query('BEGIN');const out=await fn((sql,args=[])=>c.query(sql,args));await c.query('COMMIT');return out}catch(e){try{await c.query('ROLLBACK')}catch{}throw e}finally{c.release()}}
 async function init(){
  await query(`CREATE TABLE IF NOT EXISTS xf_users(id BIGINT PRIMARY KEY,first_name TEXT DEFAULT '',last_name TEXT DEFAULT '',username TEXT DEFAULT '',balance BIGINT NOT NULL DEFAULT 0,total_earned BIGINT NOT NULL DEFAULT 0,referrals INT NOT NULL DEFAULT 0,referred_by BIGINT,tasks_completed TEXT[] NOT NULL DEFAULT '{}',banned BOOLEAN NOT NULL DEFAULT FALSE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS xf_settings(key TEXT PRIMARY KEY,value JSONB NOT NULL);
@@ -16,4 +18,4 @@ async function init(){
 }
 async function setting(k,d=null){const r=await query('SELECT value FROM xf_settings WHERE key=$1',[k]);return r.rowCount?r.rows[0].value:d;}
 async function setSetting(k,v){await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,JSON.stringify(v)]);}
-module.exports={pool,query,init,setting,setSetting};
+module.exports={pool,query,tx,init,setting,setSetting};

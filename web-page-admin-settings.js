@@ -1,0 +1,10 @@
+import {A,esc,fail,ok} from './web-admin-ui.js';
+export default{async render(el){
+  const s=await A.get('/settings');
+  const sw=(id,label,hint,on)=>`<div class="adm-between adm-set"><div><b>${label}</b><div class="adm-dim">${hint}</div></div><label class="adm-switch"><input type="checkbox" id="${id}" ${on?'checked':''}><i></i></label></div>`;
+  el.innerHTML=`<div class="card"><b>General</b><label class="adm-lab">App name</label><input class="field adm-in" id="sn" maxlength="60" value="${esc(s.app_name||'Xmas Flex')}"><label class="adm-lab">Welcome message</label><textarea class="field adm-in" id="sw" maxlength="500">${esc(s.welcome_text||'')}</textarea></div>
+  <div class="card"><b>Rewards &amp; limits</b><label class="adm-lab">Referral bonus (₦)</label><input class="field adm-in" id="sr" type="number" inputmode="numeric" value="${Number(s.referral_bonus)||0}"><label class="adm-lab">Daily withdrawal limit per user (₦)</label><input class="field adm-in" id="sl" type="number" inputmode="numeric" value="${Number(s.daily_withdrawal_limit)||0}"><label class="adm-lab">Tasks required before withdrawing</label><input class="field adm-in" id="sm" type="number" inputmode="numeric" value="${Number(s.minimum_tasks)||0}"></div>
+  <div class="card"><b>Controls</b>${sw('se','Withdrawals','Turn off to pause all new withdrawal requests',s.withdrawals_enabled)}${sw('sx','Maintenance mode','Blocks everyone except admins with a notice',s.maintenance)}</div>
+  <button class="btn full" id="save">Save settings</button>`;
+  el.querySelector('#save').onclick=async e=>{e.currentTarget.disabled=true;try{await A.post('/settings',{app_name:el.querySelector('#sn').value,welcome_text:el.querySelector('#sw').value,referral_bonus:Number(el.querySelector('#sr').value),daily_withdrawal_limit:Number(el.querySelector('#sl').value),minimum_tasks:Number(el.querySelector('#sm').value),withdrawals_enabled:el.querySelector('#se').checked,maintenance:el.querySelector('#sx').checked});ok('Settings saved')}catch(err){fail(err)}e.target.disabled=false};
+}};

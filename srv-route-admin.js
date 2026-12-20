@@ -1,15 +1,237 @@
-const express=require('express'),router=express.Router();const {query,tx,setting,setSetting}=require('./srv-db');const {HttpError}=require('./srv-errors');
-router.get('/stats',async(req,res,next)=>{try{const [u,w,p,e]=await Promise.all([query('SELECT COUNT(*)::int n FROM xf_users'),query("SELECT COUNT(*)::int n FROM xf_withdrawals WHERE status='pending'"),query('SELECT COALESCE(SUM(balance),0)::bigint n FROM xf_users'),query('SELECT COALESCE(SUM(total_earned),0)::bigint n FROM xf_users')]);res.json({users:u.rows[0].n,pending:w.rows[0].n,totalBalance:Number(p.rows[0].n),totalEarned:Number(e.rows[0].n)});}catch(e){next(e)}});
-router.get('/users',async(req,res,next)=>{try{const q=String(req.query.q||'').trim();const r=await query("SELECT id,first_name,last_name,username,balance,total_earned,referrals,banned FROM xf_users WHERE ($1='' OR id::text ILIKE '%'||$1||'%' OR username ILIKE '%'||$1||'%' OR first_name ILIKE '%'||$1||'%') ORDER BY created_at DESC LIMIT 100",[q]);res.json({users:r.rows});}catch(e){next(e)}});
-router.post('/users/balance',async(req,res,next)=>{try{const id=String(req.body.userId||''),amount=Number(req.body.amount);if(!/^\d+$/.test(id)||!Number.isSafeInteger(amount)||amount===0)throw new HttpError(400,'Enter a user ID and non-zero whole-number amount.');const r=await query('UPDATE xf_users SET balance=GREATEST(0,balance+$2),total_earned=CASE WHEN $2>0 THEN total_earned+$2 ELSE total_earned END WHERE id=$1 RETURNING balance',[id,amount]);if(!r.rowCount)throw new HttpError(404,'User not found.');await query('INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,$2,$3,$4)',[id,amount>0?'Admin credit':'Admin balance adjustment','Balance adjusted by admin',amount]);res.json({ok:true,balance:Number(r.rows[0].balance)});}catch(e){next(e)}});
-router.post('/users/:id/ban',async(req,res,next)=>{try{const banned=!!req.body.banned;const r=await query('UPDATE xf_users SET banned=$2 WHERE id=$1 RETURNING id,banned',[req.params.id,banned]);if(!r.rowCount)throw new HttpError(404,'User not found.');res.json({ok:true,user:r.rows[0]});}catch(e){next(e)}});
-router.get('/tasks',async(req,res,next)=>{try{const r=await query('SELECT * FROM xf_tasks ORDER BY id DESC');res.json({tasks:r.rows});}catch(e){next(e)}});
-router.post('/tasks',async(req,res,next)=>{try{const {id,title,description,reward,link,type,active}=req.body;const rw=Number(reward);if(!String(title||'').trim()||!Number.isSafeInteger(rw)||rw<0)throw new HttpError(400,'Task title and valid reward are required.');let r;if(id)r=await query('UPDATE xf_tasks SET title=$2,description=$3,reward=$4,link=$5,task_type=$6,active=$7 WHERE id=$1 RETURNING *',[id,String(title).slice(0,100),String(description||'').slice(0,300),rw,String(link||'').slice(0,500),type==='referral'?'referral':'once',active!==false]);else r=await query('INSERT INTO xf_tasks(title,description,reward,link,task_type,active) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[String(title).slice(0,100),String(description||'').slice(0,300),rw,String(link||'').slice(0,500),type==='referral'?'referral':'once',active!==false]);res.json({ok:true,task:r.rows[0]});}catch(e){next(e)}});
-router.delete('/tasks/:id',async(req,res,next)=>{try{await query('DELETE FROM xf_tasks WHERE id=$1',[req.params.id]);res.json({ok:true});}catch(e){next(e)}});
-router.get('/withdrawals',async(req,res,next)=>{try{const r=await query('SELECT w.*,u.username,u.first_name FROM xf_withdrawals w JOIN xf_users u ON u.id=w.user_id ORDER BY w.id DESC LIMIT 200');res.json({withdrawals:r.rows});}catch(e){next(e)}});
-router.post('/withdrawals/:id/review',async(req,res,next)=>{try{const action=req.body.action,note=String(req.body.note||'').slice(0,250);if(!['approve','reject'].includes(action))throw new HttpError(400,'Invalid action.');await tx(async q=>{const r=await q("SELECT * FROM xf_withdrawals WHERE id=$1 AND status='pending' FOR UPDATE",[req.params.id]);if(!r.rowCount)throw new HttpError(404,'Pending request not found.');const w=r.rows[0];await q('UPDATE xf_withdrawals SET status=$2,admin_note=$3,reviewed_at=NOW() WHERE id=$1',[w.id,action==='approve'?'approved':'rejected',note]);if(action==='reject'){await q('UPDATE xf_users SET balance=balance+$2 WHERE id=$1',[w.user_id,w.amount]);await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal refunded',$2,$3)",[w.user_id,note||'Withdrawal rejected',w.amount]);}else await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal approved',$2,0)",[w.user_id,note||'Admin approved request. Airtime must now be sent.']);});res.json({ok:true});}catch(e){next(e)}});
-router.post('/gift-codes',async(req,res,next)=>{try{const code=String(req.body.code||'').trim().toUpperCase(),reward=Number(req.body.reward),uses=Number(req.body.uses);if(!/^[A-Z0-9_-]{3,50}$/.test(code)||!Number.isSafeInteger(reward)||reward<1||!Number.isInteger(uses)||uses<1)throw new HttpError(400,'Enter a valid code, reward and use count.');await query('INSERT INTO xf_gift_codes(code,reward,uses_left) VALUES($1,$2,$3)',[code,reward,uses]);res.json({ok:true});}catch(e){if(e.code==='23505')return next(new HttpError(400,'That code already exists.'));next(e)}});
-router.get('/gift-codes',async(req,res,next)=>{try{const r=await query('SELECT * FROM xf_gift_codes ORDER BY created_at DESC');res.json({codes:r.rows});}catch(e){next(e)}});
-router.get('/settings',async(req,res,next)=>{try{const keys=['referral_bonus','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','welcome_text','app_name','required_channels'];const o={};for(const k of keys)o[k]=await setting(k);res.json(o);}catch(e){next(e)}});
-router.post('/settings',async(req,res,next)=>{try{const b=req.body;for(const k of ['referral_bonus','daily_withdrawal_limit','minimum_tasks'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0)throw new HttpError(400,'Numeric settings must be zero or higher.');await setSetting(k,v);}if(b.withdrawals_enabled!==undefined)await setSetting('withdrawals_enabled',!!b.withdrawals_enabled);if(b.welcome_text!==undefined)await setSetting('welcome_text',String(b.welcome_text).slice(0,500));if(b.app_name!==undefined)await setSetting('app_name',String(b.app_name).trim().slice(0,60)||'Xmas Flex');if(b.required_channels!==undefined){const channels=Array.isArray(b.required_channels)?b.required_channels.map(x=>String(x).trim()).filter(Boolean).slice(0,30):[];await setSetting('required_channels',channels);}res.json({ok:true});}catch(e){next(e)}});
+// Admin API. Every route here is already behind auth + admin guard (see srv-index.js).
+const express=require('express'),router=express.Router();
+const cfg=require('./srv-config');const {query,tx,setting,setSetting,audit}=require('./srv-db');const {HttpError}=require('./srv-errors');
+const {call}=require('./srv-telegram');const broadcast=require('./srv-broadcast');
+const wrap=fn=>(req,res,next)=>fn(req,res).catch(next);
+const notifyUser=(id,text)=>call('sendMessage',{chat_id:id,text}).catch(()=>{});
+const isId=v=>/^\d{1,15}$/.test(String(v));
+const clean=(v,n)=>String(v??'').trim().slice(0,n);
+
+// ---------- Overview ----------
+router.get('/overview',wrap(async(req,res)=>{
+  const [u,wd,tk,gc,days,top]=await Promise.all([
+    query(`SELECT COUNT(*)::int users,
+      COUNT(*) FILTER(WHERE created_at>NOW()-INTERVAL '24 hours')::int new24,
+      COUNT(*) FILTER(WHERE last_seen>NOW()-INTERVAL '24 hours')::int active24,
+      COUNT(*) FILTER(WHERE banned)::int banned,
+      COALESCE(SUM(balance),0)::bigint balance,COALESCE(SUM(total_earned),0)::bigint earned,COALESCE(SUM(referrals),0)::int referrals FROM xf_users`),
+    query("SELECT status,COUNT(*)::int n,COALESCE(SUM(amount),0)::bigint amount FROM xf_withdrawals GROUP BY status"),
+    query('SELECT COUNT(*)::int n FROM xf_tasks WHERE active'),
+    query('SELECT COUNT(*)::int n FROM xf_gift_codes WHERE active AND uses_left>0'),
+    query(`SELECT to_char(d,'Dy') day,COUNT(u.id)::int n FROM generate_series(CURRENT_DATE-6,CURRENT_DATE,'1 day') d LEFT JOIN xf_users u ON u.created_at::date=d::date GROUP BY d ORDER BY d`),
+    query('SELECT id,first_name,username,referrals FROM xf_users WHERE referrals>0 ORDER BY referrals DESC LIMIT 5')
+  ]);
+  const by=s=>{const r=wd.rows.find(x=>x.status===s);return{count:r?r.n:0,amount:r?Number(r.amount):0}};
+  const x=u.rows[0];
+  res.json({users:x.users,new24:x.new24,active24:x.active24,banned:x.banned,totalBalance:Number(x.balance),totalEarned:Number(x.earned),referrals:x.referrals,
+    pending:by('pending'),approved:by('approved'),rejected:by('rejected'),activeTasks:tk.rows[0].n,activeCodes:gc.rows[0].n,signups:days.rows,topReferrers:top.rows});
+}));
+
+// ---------- Settings ----------
+const SETTING_KEYS=['referral_bonus','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name'];
+router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);res.json(o)}));
+router.post('/settings',wrap(async(req,res)=>{
+  const b=req.body||{};
+  for(const k of ['referral_bonus','daily_withdrawal_limit','minimum_tasks'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0)throw new HttpError(400,'Numeric settings must be zero or higher.');await setSetting(k,v)}
+  for(const k of ['withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
+  if(b.welcome_text!==undefined)await setSetting('welcome_text',clean(b.welcome_text,500));
+  if(b.app_name!==undefined)await setSetting('app_name',clean(b.app_name,60)||'Xmas Flex');
+  await audit(req.user.id,'Settings updated',Object.keys(b).join(', '));
+  res.json({ok:true});
+}));
+
+// ---------- Required channels ----------
+const chanName=raw=>String(raw||'').trim().replace(/^https?:\/\/(www\.)?t\.me\//i,'').replace(/^@/,'').replace(/[?#/].*$/,'');
+router.get('/channels',wrap(async(req,res)=>{
+  const list=await setting('required_channels',[]);
+  let me=null;try{me=await call('getMe')}catch{}
+  const out=await Promise.all(list.map(async raw=>{
+    const name=chanName(raw);
+    try{
+      const chat=await call('getChat',{chat_id:'@'+name});
+      let botAdmin=false;
+      if(me){try{const m=await call('getChatMember',{chat_id:'@'+name,user_id:me.id});botAdmin=['administrator','creator'].includes(m.status)}catch{}}
+      return{channel:raw,name,title:chat.title||name,found:true,botAdmin};
+    }catch{return{channel:raw,name,title:name,found:false,botAdmin:false}}
+  }));
+  res.json({channels:out});
+}));
+router.post('/channels',wrap(async(req,res)=>{
+  const name=chanName(req.body.channel);
+  if(!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(name))throw new HttpError(400,'Enter a public channel as @username or a t.me link.');
+  try{await call('getChat',{chat_id:'@'+name})}catch{throw new HttpError(400,`Telegram can't find @${name}. Check the username.`)}
+  const list=await setting('required_channels',[]);
+  if(list.some(x=>chanName(x).toLowerCase()===name.toLowerCase()))throw new HttpError(400,'That channel is already added.');
+  if(list.length>=30)throw new HttpError(400,'Maximum 30 channels.');
+  await setSetting('required_channels',[...list,'@'+name]);await audit(req.user.id,'Channel added','@'+name);res.json({ok:true});
+}));
+router.delete('/channels/:name',wrap(async(req,res)=>{
+  const list=await setting('required_channels',[]);
+  await setSetting('required_channels',list.filter(x=>chanName(x).toLowerCase()!==req.params.name.toLowerCase()));
+  await audit(req.user.id,'Channel removed','@'+req.params.name);res.json({ok:true});
+}));
+
+// ---------- Users ----------
+router.get('/users',wrap(async(req,res)=>{
+  const q=clean(req.query.q,60),filter=req.query.filter==='banned'?'AND banned':'';
+  const sort={balance:'balance DESC',referrals:'referrals DESC',active:'last_seen DESC NULLS LAST'}[req.query.sort]||'created_at DESC';
+  const offset=Math.max(0,Number(req.query.offset)||0);
+  const where=`WHERE ($1='' OR id::text ILIKE '%'||$1||'%' OR username ILIKE '%'||$1||'%' OR first_name ILIKE '%'||$1||'%') ${filter}`;
+  const [r,c]=await Promise.all([
+    query(`SELECT id,first_name,last_name,username,balance,total_earned,referrals,banned,created_at,last_seen FROM xf_users ${where} ORDER BY ${sort} LIMIT 25 OFFSET $2`,[q,offset]),
+    query(`SELECT COUNT(*)::int n FROM xf_users ${where}`,[q])]);
+  res.json({users:r.rows,total:c.rows[0].n});
+}));
+router.get('/users/:id',wrap(async(req,res)=>{
+  if(!isId(req.params.id))throw new HttpError(400,'Invalid user ID.');
+  const r=await query('SELECT * FROM xf_users WHERE id=$1',[req.params.id]);
+  if(!r.rowCount)throw new HttpError(404,'User not found.');
+  const u=r.rows[0];
+  const [acts,ws,inv,adm]=await Promise.all([
+    query('SELECT title,description,amount,created_at FROM xf_activity WHERE user_id=$1 ORDER BY id DESC LIMIT 15',[u.id]),
+    query('SELECT id,network,phone,amount,status,created_at FROM xf_withdrawals WHERE user_id=$1 ORDER BY id DESC LIMIT 10',[u.id]),
+    u.referred_by?query('SELECT id,first_name,username FROM xf_users WHERE id=$1',[u.referred_by]):{rows:[]},
+    query('SELECT 1 FROM xf_admins WHERE id=$1',[u.id])]);
+  res.json({user:{...u,balance:Number(u.balance),total_earned:Number(u.total_earned),tasks_completed:u.tasks_completed.length},activities:acts.rows,withdrawals:ws.rows,inviter:inv.rows[0]||null,
+    isAdmin:adm.rowCount>0||cfg.ADMIN_IDS.includes(String(u.id)),isEnvAdmin:cfg.ADMIN_IDS.includes(String(u.id))});
+}));
+router.post('/users/balance',wrap(async(req,res)=>{
+  const id=String(req.body.userId||''),amount=Number(req.body.amount),note=clean(req.body.note,80);
+  if(!isId(id)||!Number.isSafeInteger(amount)||amount===0)throw new HttpError(400,'Enter a user ID and non-zero whole-number amount.');
+  const bal=await tx(async q=>{
+    const r=await q('UPDATE xf_users SET balance=GREATEST(0,balance+$2),total_earned=CASE WHEN $2>0 THEN total_earned+$2 ELSE total_earned END WHERE id=$1 RETURNING balance',[id,amount]);
+    if(!r.rowCount)throw new HttpError(404,'User not found.');
+    await q('INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,$2,$3,$4)',[id,amount>0?'Admin credit':'Admin balance adjustment',note||'Balance adjusted by admin',amount]);
+    return Number(r.rows[0].balance);
+  });
+  await audit(req.user.id,amount>0?'Balance added':'Balance removed',`user ${id}: ${amount}${note?' ('+note+')':''}`);
+  res.json({ok:true,balance:bal});
+}));
+router.post('/users/:id/ban',wrap(async(req,res)=>{
+  if(!isId(req.params.id))throw new HttpError(400,'Invalid user ID.');
+  const banned=!!req.body.banned;
+  if(banned&&(String(req.user.id)===req.params.id||cfg.ADMIN_IDS.includes(req.params.id)))throw new HttpError(400,'You cannot ban an admin account.');
+  const r=await query('UPDATE xf_users SET banned=$2 WHERE id=$1 RETURNING id,banned',[req.params.id,banned]);
+  if(!r.rowCount)throw new HttpError(404,'User not found.');
+  await audit(req.user.id,banned?'User banned':'User unbanned','user '+req.params.id);res.json({ok:true,user:r.rows[0]});
+}));
+router.post('/users/:id/message',wrap(async(req,res)=>{
+  const text=clean(req.body.text,1000);if(!text)throw new HttpError(400,'Write a message first.');
+  if(!isId(req.params.id))throw new HttpError(400,'Invalid user ID.');
+  try{await call('sendMessage',{chat_id:req.params.id,text})}catch(e){throw new HttpError(400,'Could not deliver: '+e.message)}
+  await audit(req.user.id,'Message sent','user '+req.params.id);res.json({ok:true});
+}));
+
+// ---------- Tasks ----------
+router.get('/tasks',wrap(async(req,res)=>{
+  const r=await query('SELECT t.*,(SELECT COUNT(*)::int FROM xf_users u WHERE t.id::text=ANY(u.tasks_completed)) claims FROM xf_tasks t ORDER BY t.id DESC');
+  res.json({tasks:r.rows.map(t=>({...t,reward:Number(t.reward)}))});
+}));
+router.post('/tasks',wrap(async(req,res)=>{
+  const {id,title,description,reward,link,type,active}=req.body||{};const rw=Number(reward);
+  if(!clean(title,100)||!Number.isSafeInteger(rw)||rw<0)throw new HttpError(400,'Task title and a valid reward are required.');
+  const lk=clean(link,500);if(lk&&!/^https?:\/\//i.test(lk))throw new HttpError(400,'Task link must start with http:// or https://');
+  const args=[clean(title,100),clean(description,300),rw,lk,type==='referral'?'referral':'once',active!==false];
+  if(id){const r=await query('UPDATE xf_tasks SET title=$2,description=$3,reward=$4,link=$5,task_type=$6,active=$7 WHERE id=$1 RETURNING id',[id,...args]);if(!r.rowCount)throw new HttpError(404,'Task not found.')}
+  else await query('INSERT INTO xf_tasks(title,description,reward,link,task_type,active) VALUES($1,$2,$3,$4,$5,$6)',args);
+  await audit(req.user.id,id?'Task edited':'Task created',args[0]);res.json({ok:true});
+}));
+router.post('/tasks/:id/toggle',wrap(async(req,res)=>{
+  const r=await query('UPDATE xf_tasks SET active=NOT active WHERE id=$1 RETURNING active,title',[req.params.id]);
+  if(!r.rowCount)throw new HttpError(404,'Task not found.');
+  await audit(req.user.id,r.rows[0].active?'Task resumed':'Task paused',r.rows[0].title);res.json({ok:true,active:r.rows[0].active});
+}));
+router.delete('/tasks/:id',wrap(async(req,res)=>{
+  const r=await query('DELETE FROM xf_tasks WHERE id=$1 RETURNING title',[req.params.id]);
+  if(r.rowCount)await audit(req.user.id,'Task deleted',r.rows[0].title);res.json({ok:true});
+}));
+
+// ---------- Withdrawals ----------
+router.get('/withdrawals',wrap(async(req,res)=>{
+  const st=['pending','approved','rejected'].includes(req.query.status)?req.query.status:'pending';
+  const [r,c]=await Promise.all([
+    query('SELECT w.*,u.username,u.first_name FROM xf_withdrawals w JOIN xf_users u ON u.id=w.user_id WHERE w.status=$1 ORDER BY w.id DESC LIMIT 100',[st]),
+    query('SELECT status,COUNT(*)::int n FROM xf_withdrawals GROUP BY status')]);
+  const counts={pending:0,approved:0,rejected:0};c.rows.forEach(x=>counts[x.status]=x.n);
+  res.json({withdrawals:r.rows.map(w=>({...w,amount:Number(w.amount)})),counts});
+}));
+router.post('/withdrawals/:id/review',wrap(async(req,res)=>{
+  const action=req.body.action,note=clean(req.body.note,250);
+  if(!['approve','reject'].includes(action))throw new HttpError(400,'Invalid action.');
+  const w=await tx(async q=>{
+    const r=await q("SELECT * FROM xf_withdrawals WHERE id=$1 AND status='pending' FOR UPDATE",[req.params.id]);
+    if(!r.rowCount)throw new HttpError(404,'Pending request not found (it may already be reviewed).');
+    const w=r.rows[0];
+    await q('UPDATE xf_withdrawals SET status=$2,admin_note=$3,reviewed_at=NOW() WHERE id=$1',[w.id,action==='approve'?'approved':'rejected',note]);
+    if(action==='reject'){
+      await q('UPDATE xf_users SET balance=balance+$2 WHERE id=$1',[w.user_id,w.amount]);
+      await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal refunded',$2,$3)",[w.user_id,note||'Withdrawal rejected',w.amount]);
+    }else await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal approved',$2,0)",[w.user_id,note||'Your airtime request was approved.']);
+    return w;
+  });
+  await audit(req.user.id,action==='approve'?'Withdrawal approved':'Withdrawal rejected',`#${w.id} ₦${w.amount} ${w.network} ${w.phone}`);
+  notifyUser(w.user_id,action==='approve'?`✅ Your ₦${Number(w.amount).toLocaleString()} ${w.network} airtime request has been approved.${note?'\n\n'+note:''}`:`❌ Your ₦${Number(w.amount).toLocaleString()} withdrawal was rejected and the amount was refunded to your balance.${note?'\n\nReason: '+note:''}`);
+  res.json({ok:true});
+}));
+
+// ---------- Gift / promo codes ----------
+router.get('/gift-codes',wrap(async(req,res)=>{
+  const r=await query('SELECT c.*,(SELECT COUNT(*)::int FROM xf_gift_claims g WHERE g.code=c.code) claims FROM xf_gift_codes c ORDER BY c.created_at DESC LIMIT 200');
+  res.json({codes:r.rows.map(c=>({...c,reward:Number(c.reward)}))});
+}));
+router.post('/gift-codes',wrap(async(req,res)=>{
+  const code=clean(req.body.code,50).toUpperCase(),reward=Number(req.body.reward),uses=Number(req.body.uses);
+  if(!/^[A-Z0-9_-]{3,50}$/.test(code)||!Number.isSafeInteger(reward)||reward<1||!Number.isInteger(uses)||uses<1)throw new HttpError(400,'Enter a valid code (3-50 letters/numbers), reward and use count.');
+  try{await query('INSERT INTO xf_gift_codes(code,reward,uses_left) VALUES($1,$2,$3)',[code,reward,uses])}catch(e){if(e.code==='23505')throw new HttpError(400,'That code already exists.');throw e}
+  await audit(req.user.id,'Gift code created',`${code} ₦${reward} x${uses}`);res.json({ok:true});
+}));
+router.post('/gift-codes/:code/toggle',wrap(async(req,res)=>{
+  const r=await query('UPDATE xf_gift_codes SET active=NOT active WHERE code=$1 RETURNING active',[req.params.code]);
+  if(!r.rowCount)throw new HttpError(404,'Code not found.');
+  await audit(req.user.id,r.rows[0].active?'Gift code enabled':'Gift code disabled',req.params.code);res.json({ok:true,active:r.rows[0].active});
+}));
+router.delete('/gift-codes/:code',wrap(async(req,res)=>{
+  await tx(async q=>{await q('DELETE FROM xf_gift_claims WHERE code=$1',[req.params.code]);await q('DELETE FROM xf_gift_codes WHERE code=$1',[req.params.code])});
+  await audit(req.user.id,'Gift code deleted',req.params.code);res.json({ok:true});
+}));
+
+// ---------- Admins ----------
+router.get('/admins',wrap(async(req,res)=>{
+  const r=await query('SELECT a.id,a.created_at,u.first_name,u.username FROM xf_admins a LEFT JOIN xf_users u ON u.id=a.id ORDER BY a.created_at');
+  res.json({envIds:cfg.ADMIN_IDS,admins:r.rows,you:String(req.user.id)});
+}));
+router.post('/admins',wrap(async(req,res)=>{
+  const id=String(req.body.id||'').trim();if(!isId(id))throw new HttpError(400,'Enter a valid Telegram user ID.');
+  await query('INSERT INTO xf_admins(id,added_by) VALUES($1,$2) ON CONFLICT(id) DO NOTHING',[id,req.user.id]);
+  await audit(req.user.id,'Admin added','user '+id);res.json({ok:true});
+}));
+router.delete('/admins/:id',wrap(async(req,res)=>{
+  if(cfg.ADMIN_IDS.includes(req.params.id))throw new HttpError(400,'Environment admins can only be changed in ADMIN_IDS.');
+  if(String(req.user.id)===req.params.id)throw new HttpError(400,'You cannot remove your own admin access.');
+  await query('DELETE FROM xf_admins WHERE id=$1',[req.params.id]);await audit(req.user.id,'Admin removed','user '+req.params.id);res.json({ok:true});
+}));
+
+// ---------- Broadcast ----------
+router.post('/broadcast',wrap(async(req,res)=>{
+  const text=clean(req.body.text,3500),photo_url=clean(req.body.photo_url,1000);
+  if(!text)throw new HttpError(400,'Write a message first.');
+  if(photo_url&&!/^https?:\/\//i.test(photo_url))throw new HttpError(400,'Photo URL must start with http:// or https://');
+  const buttons=(Array.isArray(req.body.buttons)?req.body.buttons:[]).slice(0,5).map(b=>({text:clean(b.text,64),url:clean(b.url,500)}));
+  if(buttons.some(b=>!b.text||!/^https?:\/\//i.test(b.url)))throw new HttpError(400,'Every button needs text and an http(s) link.');
+  const running=await query("SELECT 1 FROM xf_broadcasts WHERE status='running' LIMIT 1");
+  if(running.rowCount)throw new HttpError(409,'A broadcast is already sending. Wait for it to finish.');
+  const id=await broadcast.start(req.user.id,{text,photo_url,buttons});
+  await audit(req.user.id,'Broadcast started','#'+id);res.json({ok:true,id});
+}));
+router.get('/broadcasts',wrap(async(req,res)=>{
+  const r=await query('SELECT id,text,photo_url,buttons,total,sent,failed,status,created_at FROM xf_broadcasts ORDER BY id DESC LIMIT 15');
+  res.json({broadcasts:r.rows});
+}));
+
+// ---------- Activity log ----------
+router.get('/audit',wrap(async(req,res)=>{
+  const r=await query('SELECT a.id,a.action,a.detail,a.created_at,a.admin_id,u.first_name,u.username FROM xf_audit a LEFT JOIN xf_users u ON u.id=a.admin_id ORDER BY a.id DESC LIMIT 100');
+  res.json({log:r.rows});
+}));
+
 module.exports=router;

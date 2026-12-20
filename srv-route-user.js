@@ -55,12 +55,13 @@ router.post('/verify-channels',enter);
 // Public Bonanza leaderboard: progress is counted only after the admin starts the contest.
 router.get('/contest',async(req,res,next)=>{try{
   const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null),endedAt=await setting('contest_ended_at',null);
-  let board=[];
-  if(startedAt){const r=await query(`SELECT u.id,u.first_name,u.username,COUNT(a.id)::int AS points
+  let board=[],me=null;
+  if(startedAt){const r=await query(`SELECT u.id,u.first_name,u.username,COUNT(a.id)::int AS points,MIN(a.created_at) AS first_point
     FROM xf_activity a JOIN xf_users u ON u.id=a.user_id WHERE a.title='Task reward' AND a.created_at >= $1
-    GROUP BY u.id,u.first_name,u.username ORDER BY points DESC,MIN(a.created_at) ASC LIMIT 10`,[startedAt]);
-    board=r.rows.map((x,i)=>({rank:i+1,name:x.first_name||(x.username?'@'+x.username:'Player'),points:Number(x.points),you:String(x.id)===String(req.user.id)}));}
-  res.json({active,startedAt,endedAt,board,prizes:[5000,3000,1000,200,200,200,200,200,200,200]});
+    GROUP BY u.id,u.first_name,u.username ORDER BY points DESC,first_point ASC`,[startedAt]);
+    const ranked=r.rows.map((x,i)=>({rank:i+1,userId:String(x.id),name:x.first_name||(x.username?'@'+x.username:'Player'),username:x.username||'',points:Number(x.points),you:String(x.id)===String(req.user.id)}));
+    board=ranked.slice(0,10);me=ranked.find(x=>x.you)||{rank:null,name:req.user.first_name||(req.user.username?'@'+req.user.username:'You'),username:req.user.username||'',points:0,you:true};}
+  res.json({active,startedAt,endedAt,board,me,prizes:[5000,3000,1000,200,200,200,200,200,200,200]});
 }catch(e){next(e)}});
 // ---------- Telegram alerts switch ----------
 // Turning ON needs the bot to have been started (Telegram only lets a bot message people who pressed Start).

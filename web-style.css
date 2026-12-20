@@ -118,3 +118,42 @@ textarea.adm-in{min-height:96px;resize:vertical}
 :root[data-theme="dark"] .notice{background:#20372a;color:#dcefe2;border-color:#355541}
 :root[data-theme="dark"] .invite-banner,:root[data-theme="dark"] .steps>div{background:var(--panel);border-color:var(--line)}
 .podium-name{font-size:16px;font-weight:900;overflow-wrap:anywhere}.podium-first small,.podium-second small,.podium-third small{opacity:.78;font-size:11px}
+
+
+/* XmasFlex Bonanza leaderboard — polished green/gold festive table */
+.dashboard-profile-strip{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:11px 14px;margin:8px 0 16px;background:var(--panel);border:1px solid var(--line);border-radius:17px;color:var(--text);box-shadow:var(--shadow)}
+.dashboard-profile-strip>span:nth-child(2){display:grid;gap:3px;flex:1}.dashboard-profile-strip small{font-size:11px;color:var(--muted)}.dashboard-profile-strip>strong{font-size:24px;color:var(--muted)}
+.snow-scene{isolation:isolate}
+.snow-scene:before,.snow-scene:after{content:"";position:absolute;inset:-30% 0 0;z-index:-1;pointer-events:none;background-image:radial-gradient(2px 2px at 20px 30px,#fff 98%,transparent),radial-gradient(2px 2px at 90px 110px,#fff9 98%,transparent),radial-gradient(3px 3px at 160px 70px,#fff 98%,transparent),radial-gradient(2px 2px at 220px 180px,#fff9 98%,transparent);background-size:260px 220px;animation:xf-snow-fall 12s linear infinite;opacity:.65}
+.snow-scene:after{background-size:190px 170px;animation-duration:18s;animation-delay:-7s;opacity:.35;transform:scale(1.15)}
+@keyframes xf-snow-fall{from{background-position:0 -220px}to{background-position:0 440px}}
+.contest-toolbar{display:flex;justify-content:space-between;align-items:center;margin:19px 3px 7px;color:#e6cf83;font-size:11px;font-weight:900;letter-spacing:.8px}
+.contest-podium{display:grid;grid-template-columns:1fr 1.16fr 1fr;align-items:end;gap:7px;margin:12px 0 19px;padding:7px 2px 0}
+.podium-slot{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:13px 5px 12px;border-radius:17px 17px 8px 8px;min-width:0;box-shadow:0 9px 18px #0002}
+.podium-slot .contest-avatar{width:42px;height:42px;border:2px solid #ffffffa8;font-size:17px}
+.podium-slot .medal{font-size:22px;line-height:1}.podium-slot b{font-size:9px;letter-spacing:.3px}.podium-slot strong{font-size:clamp(15px,4vw,21px)}.podium-slot small{font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.podium-slot em{font-size:10px;font-style:normal;font-weight:800;opacity:.8}
+.slot-first{min-height:178px;background:linear-gradient(155deg,#ffe9a3,#d8a936 55%,#946b19);color:#50370b;border:1px solid #fff0b4;z-index:2}
+.slot-second{min-height:135px;background:linear-gradient(155deg,#e9f1f8,#9aaec0);color:#263b50;border:1px solid #fff}
+.slot-third{min-height:119px;background:linear-gradient(155deg,#f5d7b7,#b87948);color:#57341e;border:1px solid #fce2c9}
+.contest-avatar{width:31px;height:31px;flex:0 0 31px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#153e2c,#27734d);color:#fff;border:1px solid #d6c078;font-weight:900;font-size:12px}
+.contest-table-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:var(--shadow);margin:12px 0}
+.contest-table-card>header{display:flex;align-items:center;justify-content:space-between;padding:15px 12px;border-bottom:1px solid var(--line);color:var(--text)}
+.contest-table-card>header>div{display:grid;gap:4px}.contest-table-card>header small{font-size:10px;color:var(--muted)}.contest-table-card>header>span{font-size:9px;color:var(--muted);font-weight:900}
+.contest-table-head,.contest-table-row{display:grid;grid-template-columns:34px minmax(0,1.35fr) minmax(55px,.8fr) minmax(65px,.7fr);gap:5px;align-items:center;padding:10px 9px}
+.contest-table-head{background:var(--soft);color:var(--muted);font-size:9px;font-weight:900;letter-spacing:.3px}
+.contest-table-row{min-height:54px;border-bottom:1px solid var(--line);font-size:11px;color:var(--text)}
+.contest-table-row:last-child{border:0}.contest-table-row.is-you{background:color-mix(in srgb,var(--purple) 12%,var(--panel));outline:1px solid color-mix(in srgb,var(--purple) 45%,transparent);outline-offset:-1px}
+.contest-rank{font-weight:900;color:var(--muted)}.contest-user{display:flex;align-items:center;gap:7px;min-width:0}.contest-user>span{display:grid;gap:3px;min-width:0}.contest-user b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.contest-user small{font-size:9px;color:var(--muted)}.contest-user i{font-style:normal;color:#b99738;font-size:8px}
+.contest-points{text-align:right;white-space:nowrap;font-size:10px}.contest-reward{text-align:right;color:#c9a33d;white-space:nowrap;font-size:10px}
+.contest-bottom-dock{position:sticky;bottom:70px;z-index:4;display:flex;align-items:center;gap:9px;padding:10px;margin:12px -2px 4px;border:1px solid #d5b34d66;border-radius:17px;background:color-mix(in srgb,#073d28 94%,transparent);color:#fff;box-shadow:0 8px 25px #0003;backdrop-filter:blur(12px)}
+.contest-bottom-dock>div{display:grid;gap:3px;flex:1;min-width:0}.contest-bottom-dock small{font-size:10px;color:#d8e7db}.contest-bottom-dock .btn{padding:10px 12px;white-space:nowrap;background:linear-gradient(135deg,#ffe36b,#dba900);color:#493400;font-size:11px}
+.contest-empty{padding:25px 15px;text-align:center}
+.receipt[open]{position:fixed;z-index:1000;inset:0;margin:0;border:0;border-radius:0;padding:0;overflow-y:auto;background:var(--panel);box-shadow:none;display:block}
+.receipt[open] summary{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);z-index:2;padding:18px 16px}
+.receipt[open] .receipt-success{padding:34px 18px 28px;margin:14px 14px 18px;border:1px solid var(--line);border-radius:18px;position:relative}
+.receipt[open] .receipt-details{padding:0 22px 35px;max-width:720px;margin:auto}
+.receipt[open] .receipt-details>div{font-size:15px;padding:18px 0}
+.receipt[open] .receipt-details span{max-width:48%}
+.receipt-close{position:absolute;right:12px;top:10px;border:0;border-radius:50%;width:32px;height:32px;background:#dcebe1;color:#244b34;font-size:22px;line-height:1}
+@media(max-width:370px){.contest-table-head,.contest-table-row{grid-template-columns:25px minmax(0,1.1fr) 54px 58px;padding-left:6px;padding-right:6px}.contest-podium{gap:4px}.podium-slot{padding-left:3px;padding-right:3px}}
+@media(prefers-reduced-motion:reduce){.snow-scene:before,.snow-scene:after{animation:none}}

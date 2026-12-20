@@ -10,7 +10,7 @@ async function auth(req,res,next){try{
   const tg=verify(raw),id=String(tg.id);
   const start=tg.__start||req.headers['x-telegram-start-param']||'';
   const m=/^ref_(\d{1,15})$/.exec(start);
-  await query('INSERT INTO xf_users(id,first_name,last_name,username) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET last_seen=NOW(),first_name=EXCLUDED.first_name,last_name=EXCLUDED.last_name,username=EXCLUDED.username',[id,tg.first_name||'',tg.last_name||'',tg.username||'']);
+  await query("INSERT INTO xf_users(id,first_name,last_name,username,photo_url) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET last_seen=NOW(),first_name=EXCLUDED.first_name,last_name=EXCLUDED.last_name,username=EXCLUDED.username,photo_url=CASE WHEN EXCLUDED.photo_url<>'' THEN EXCLUDED.photo_url ELSE xf_users.photo_url END",[id,tg.first_name||'',tg.last_name||'',tg.username||'',tg.photo_url||'']);
   let u=(await query('SELECT * FROM xf_users WHERE id=$1',[id])).rows[0];
   if(!u.entered_at&&!u.referred_by){
     const cand=(m&&m[1]!==id)?m[1]:(u.pending_ref&&String(u.pending_ref)!==id?String(u.pending_ref):null);

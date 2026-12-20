@@ -8,7 +8,7 @@ const defaults={
 async function message(key,vars={},fallback){
  let text=String(await setting(key,defaults[key]||fallback||''));
  if(!text)text=defaults[key]||fallback||'';
- for(const [k,v] of Object.entries(vars))text=text.replaceAll('{'+k+'}',String(v??''));
+ text=text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}|\{\s*([a-zA-Z0-9_]+)\s*\}/g,(whole,a,b)=>{const k=a||b;return Object.prototype.hasOwnProperty.call(vars,k)?String(vars[k]??''):whole});
  const entities=[];
  // Custom emoji syntax: <emoji id="TELEGRAM_CUSTOM_EMOJI_ID">fallback</emoji>
  const re=/<emoji\s+id=["'](\d+)["']>([\s\S]*?)<\/emoji>/g;

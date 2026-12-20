@@ -14,6 +14,7 @@ async function init(){
  CREATE TABLE IF NOT EXISTS xf_gift_codes(code TEXT PRIMARY KEY,reward BIGINT NOT NULL,uses_left INT NOT NULL,active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS xf_gift_claims(code TEXT REFERENCES xf_gift_codes(code),user_id BIGINT REFERENCES xf_users(id),created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(code,user_id));`);
  await query(`ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ DEFAULT NOW();
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS photo_url TEXT NOT NULL DEFAULT '';
  CREATE TABLE IF NOT EXISTS xf_admins(id BIGINT PRIMARY KEY,added_by BIGINT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS xf_broadcasts(id BIGSERIAL PRIMARY KEY,admin_id BIGINT,text TEXT NOT NULL,photo_url TEXT DEFAULT '',buttons JSONB NOT NULL DEFAULT '[]',total INT NOT NULL DEFAULT 0,sent INT NOT NULL DEFAULT 0,failed INT NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'running',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS xf_audit(id BIGSERIAL PRIMARY KEY,admin_id BIGINT,action TEXT NOT NULL,detail TEXT DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`);
@@ -65,7 +66,7 @@ async function init(){
  }
  for(const t of (await query('SELECT id,verify_type,link FROM xf_tasks')).rows){const c=categorizeTask(t);await query('UPDATE xf_tasks SET category=$2 WHERE id=$1 AND category<>$2',[t.id,c])}
  await query("UPDATE xf_broadcasts SET status='error' WHERE status='running'");
- const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
+ const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");
  const seeded=await query("SELECT 1 FROM xf_settings WHERE key='tasks_seeded'");

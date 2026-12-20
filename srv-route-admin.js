@@ -30,13 +30,13 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message'];
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message'];
 router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);const defaults={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4'};o.geodnatech_network_ids={...defaults,...(o.geodnatech_network_ids||{})};o.geodnatech_token_set=!!(await setting('geodnatech_api_token',''));o.geodnatech_api_token='';res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
   if(b.referral_mode!==undefined){if(!['one','two'].includes(b.referral_mode))throw new HttpError(400,'Referral reward must be one step or two steps.');await setSetting('referral_mode',b.referral_mode)}
   if(b.referral_tasks_required!==undefined){const v=Number(b.referral_tasks_required);if(!Number.isSafeInteger(v)||v<1)throw new HttpError(400,'Required tasks must be 1 or more.');await setSetting('referral_tasks_required',v)}
-  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_fee_percent'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0||(k==='withdrawal_fee_percent'&&v>100))throw new HttpError(400,k==='withdrawal_fee_percent'?'Withdrawal fee must be between 0 and 100%.':'Numeric settings must be zero or higher.');await setSetting(k,v)}
+  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_fee_percent','withdrawal_cooldown_minutes'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0||(k==='withdrawal_fee_percent'&&v>100))throw new HttpError(400,k==='withdrawal_fee_percent'?'Withdrawal fee must be between 0 and 100%.':'Numeric settings must be zero or higher.');await setSetting(k,v)}
   for(const k of ['withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
   if(b.geodnatech_api_token!==undefined){const token=clean(b.geodnatech_api_token,300);if(token)await setSetting('geodnatech_api_token',token)}
   if(b.geodnatech_network_ids!==undefined){const ids=b.geodnatech_network_ids||{};const out={};for(const n of ['MTN','Airtel','Glo','9mobile']){const v=String(ids[n]??'').trim();if(v&&!/^\d{1,10}$/.test(v))throw new HttpError(400,'Network IDs must be numeric.');out[n]=v}await setSetting('geodnatech_network_ids',out)}
@@ -48,35 +48,22 @@ router.post('/settings',wrap(async(req,res)=>{
 }));
 
 // ---------- Required channels ----------
-const chanName=raw=>String(raw||'').trim().replace(/^https?:\/\/(www\.)?t\.me\//i,'').replace(/^@/,'').replace(/[?#/].*$/,'');
+const chanName=raw=>String(raw||'').trim().replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i,'').replace(/^@/,'').replace(/[?#/].*$/,'');
+const channelKey=c=>String(c?.id||c?.username||c?.name||c||'').replace(/^@/,'').toLowerCase();
 router.get('/channels',wrap(async(req,res)=>{
-  const list=await setting('required_channels',[]);
-  let me=null;try{me=await call('getMe')}catch{}
-  const out=await Promise.all(list.map(async raw=>{
-    const name=chanName(raw);
-    try{
-      const chat=await call('getChat',{chat_id:'@'+name});
-      let botAdmin=false;
-      if(me){try{const m=await call('getChatMember',{chat_id:'@'+name,user_id:me.id});botAdmin=['administrator','creator'].includes(m.status)}catch{}}
-      return{channel:raw,name,title:chat.title||name,found:true,botAdmin};
-    }catch{return{channel:raw,name,title:name,found:false,botAdmin:false}}
-  }));
-  res.json({channels:out});
+  const list=await setting('required_channels',[]);let me=null;try{me=await call('getMe')}catch{}
+  const out=await Promise.all(list.map(async raw=>{const c=typeof raw==='string'?{username:chanName(raw)}:raw||{};const chatId=c.id||(c.username?'@'+String(c.username).replace(/^@/,''):'');try{const chat=await call('getChat',{chat_id:chatId});let botAdmin=false;if(me){try{const m=await call('getChatMember',{chat_id:chatId,user_id:me.id});botAdmin=['administrator','creator'].includes(m.status)}catch{}}return{...c,id:String(c.id||chat.id||''),username:String(c.username||chat.username||''),title:String(c.title||chat.title||c.username||'Channel'),found:true,botAdmin}}catch{return{...c,title:c.title||c.username||c.id||'Channel',found:false,botAdmin:false}}}));res.json({channels:out});
 }));
 router.post('/channels',wrap(async(req,res)=>{
-  const name=chanName(req.body.channel);
-  if(!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(name))throw new HttpError(400,'Enter a public channel as @username or a t.me link.');
-  try{await call('getChat',{chat_id:'@'+name})}catch{throw new HttpError(400,`Telegram can't find @${name}. Check the username.`)}
-  const list=await setting('required_channels',[]);
-  if(list.some(x=>chanName(x).toLowerCase()===name.toLowerCase()))throw new HttpError(400,'That channel is already added.');
-  if(list.length>=30)throw new HttpError(400,'Maximum 30 channels.');
-  await setSetting('required_channels',[...list,'@'+name]);await audit(req.user.id,'Channel added','@'+name);res.json({ok:true});
+  const rawId=String(req.body.id||'').trim(),username=chanName(req.body.username||req.body.channel||''),display=String(req.body.title||'').trim(),inviteLink=String(req.body.inviteLink||'').trim();
+  if(!rawId&&!username)throw new HttpError(400,'Enter a Telegram channel ID or public username.');
+  if(username&&!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(username))throw new HttpError(400,'Enter a valid public channel username.');
+  if(rawId&&!/^-100\d{5,}$/.test(rawId))throw new HttpError(400,'Channel ID should be a Telegram supergroup/channel ID starting with -100.');
+  const chatId=rawId||'@'+username;let chat;try{chat=await call('getChat',{chat_id:chatId})}catch{throw new HttpError(400,"Telegram can't find this channel. Check the ID/username and make sure the bot can access it.")}
+  const list=await setting('required_channels',[]);if(list.some(x=>channelKey(x)===channelKey({id:rawId||chat.id,username})))throw new HttpError(400,'That channel is already added.');if(list.length>=30)throw new HttpError(400,'Maximum 30 channels.');
+  const item={id:String(rawId||chat.id),username:username||chat.username||'',title:display||chat.title||username||rawId,inviteLink};await setSetting('required_channels',[...list,item]);await audit(req.user.id,'Channel added',item.title);res.json({ok:true,channel:item});
 }));
-router.delete('/channels/:name',wrap(async(req,res)=>{
-  const list=await setting('required_channels',[]);
-  await setSetting('required_channels',list.filter(x=>chanName(x).toLowerCase()!==req.params.name.toLowerCase()));
-  await audit(req.user.id,'Channel removed','@'+req.params.name);res.json({ok:true});
-}));
+router.delete('/channels/:name',wrap(async(req,res)=>{const list=await setting('required_channels',[]);await setSetting('required_channels',list.filter(x=>channelKey(x)!==decodeURIComponent(req.params.name).toLowerCase()));await audit(req.user.id,'Channel removed',req.params.name);res.json({ok:true})}));
 
 // ---------- Users ----------
 router.get('/users',wrap(async(req,res)=>{

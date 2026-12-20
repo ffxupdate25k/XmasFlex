@@ -11,9 +11,9 @@ async function init(){
  CREATE TABLE IF NOT EXISTS xf_activity(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES xf_users(id),title TEXT NOT NULL,description TEXT DEFAULT '',amount BIGINT NOT NULL DEFAULT 0,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS xf_gift_codes(code TEXT PRIMARY KEY,reward BIGINT NOT NULL,uses_left INT NOT NULL,active BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE IF NOT EXISTS xf_gift_claims(code TEXT REFERENCES xf_gift_codes(code),user_id BIGINT REFERENCES xf_users(id),created_at TIMESTAMPTZ DEFAULT NOW(),PRIMARY KEY(code,user_id));`);
- const defaults={referral_bonus:50,daily_withdrawal_limit:5000,minimum_tasks:0,withdrawals_enabled:true,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Revolt Airtime',required_channels:[]};
+ const defaults={referral_bonus:50,daily_withdrawal_limit:5000,minimum_tasks:0,withdrawals_enabled:true,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[]};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
- await query("UPDATE xf_settings SET value='\"Revolt Airtime\"'::jsonb WHERE key='app_name' AND value='\"Xmas Flex\"'::jsonb");
+ await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");
  const c=await query('SELECT COUNT(*)::int n FROM xf_tasks');
  if(!c.rows[0].n) await query('INSERT INTO xf_tasks(title,description,reward,task_type) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)', ['Welcome to Xmas Flex','Explore your new rewards app.',25,'once','Invite a friend','Invite at least one friend to Xmas Flex.',50,'referral']);
 }

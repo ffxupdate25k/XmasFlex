@@ -58,7 +58,7 @@ function drawNotif(){
 
 async function refresh(){
   const d=await api('/me');state.user=d.user;state.admin=Boolean(d.isAdmin);const u=d.user;
-  state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
+  const loaderPhoto=d.settings.loading_profile_photo||'';if(loaderPhoto){const core=$('loaderCore');if(core){core.textContent='';const im=document.createElement('img');im.src=loaderPhoto;im.alt='';im.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';core.appendChild(im)}}state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
   const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
   $('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);
   $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
@@ -188,6 +188,8 @@ $('shareRef').onclick=()=>{
 $('walletGetAirtime').onclick=()=>{document.querySelector('[data-wallet-tab="payouts"]').click();$('walletForm').scrollIntoView({behavior:'smooth'})};
 $('logoutBtn').onclick=()=>{if(tg?.close)tg.close();else location.reload()};
 $('channelLogout').onclick=()=>{if(tg?.close)tg.close();};
+// Recheck the gate periodically so an admin removing a required channel releases already-gated users.
+setInterval(async()=>{if(!state.gated)return;try{const v=await api('/enter','POST',{});if(v.ok){setGated(false);toast('Channel requirements updated. Welcome back!');nav('home');refresh().catch(()=>{});loadTasks().catch(()=>{})}else renderChannels(v.channels||[])}catch{}},12000);
 
 (async()=>{try{try{applyTheme(localStorage.getItem('xf-theme')||'light')}catch{applyTheme('light')}
   if(!tg?.initData)throw Error('Open this Mini App from your Telegram bot.');

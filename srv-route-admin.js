@@ -30,7 +30,7 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message'];
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message','loading_profile_photo'];
 router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);const defaults={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4'};o.geodnatech_network_ids={...defaults,...(o.geodnatech_network_ids||{})};o.geodnatech_token_set=!!(await setting('geodnatech_api_token',''));o.geodnatech_api_token='';res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
@@ -41,6 +41,7 @@ router.post('/settings',wrap(async(req,res)=>{
   if(b.geodnatech_api_token!==undefined){const token=clean(b.geodnatech_api_token,300);if(token)await setSetting('geodnatech_api_token',token)}
   if(b.geodnatech_network_ids!==undefined){const ids=b.geodnatech_network_ids||{};const out={};for(const n of ['MTN','Airtel','Glo','9mobile']){const v=String(ids[n]??'').trim();if(v&&!/^\d{1,10}$/.test(v))throw new HttpError(400,'Network IDs must be numeric.');out[n]=v}await setSetting('geodnatech_network_ids',out)}
   if(b.welcome_text!==undefined)await setSetting('welcome_text',clean(b.welcome_text,500));
+  if(b.loading_profile_photo!==undefined){const photo=String(b.loading_profile_photo||'');if(photo&&(!/^data:image\/(jpeg|png|webp);base64,/i.test(photo)||photo.length>900000))throw new HttpError(400,'Loading photo must be a JPG, PNG or WebP image under 650 KB.');await setSetting('loading_profile_photo',photo)}
   for(const k of ['start_message','referral_message','withdrawal_message','task_approved_message'])if(b[k]!==undefined)await setSetting(k,String(b[k]).slice(0,1500));
   if(b.app_name!==undefined)await setSetting('app_name',clean(b.app_name,60)||'Xmas Flex');
   await audit(req.user.id,'Settings updated',Object.keys(b).join(', '));
@@ -63,7 +64,7 @@ router.post('/channels',wrap(async(req,res)=>{
   const list=await setting('required_channels',[]);if(list.some(x=>channelKey(x)===channelKey({id:rawId||chat.id,username})))throw new HttpError(400,'That channel is already added.');if(list.length>=30)throw new HttpError(400,'Maximum 30 channels.');
   const item={id:String(rawId||chat.id),username:username||chat.username||'',title:display||chat.title||username||rawId,inviteLink};await setSetting('required_channels',[...list,item]);await audit(req.user.id,'Channel added',item.title);res.json({ok:true,channel:item});
 }));
-router.delete('/channels/:name',wrap(async(req,res)=>{const list=await setting('required_channels',[]);await setSetting('required_channels',list.filter(x=>channelKey(x)!==decodeURIComponent(req.params.name).toLowerCase()));await audit(req.user.id,'Channel removed',req.params.name);res.json({ok:true})}));
+router.delete('/channels/:name',wrap(async(req,res)=>{const list=await setting('required_channels',[]);const target=decodeURIComponent(req.params.name).replace(/^@/,'').toLowerCase();const kept=list.filter(x=>{const c=typeof x==='string'?{id:'',username:chanName(x)}:(x||{});const keys=[c.id,c.username,chanName(c.username||''),c.title].filter(Boolean).map(v=>String(v).replace(/^@/,'').toLowerCase());return !keys.includes(target)});await setSetting('required_channels',kept);await audit(req.user.id,'Channel removed',target);res.json({ok:true,removed:list.length-kept.length,channels:kept})}));
 
 // ---------- Users ----------
 router.get('/users',wrap(async(req,res)=>{

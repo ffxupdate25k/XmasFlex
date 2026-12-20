@@ -6,10 +6,10 @@ const botLink=()=>cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=notif
 const notifState=u=>({enabled:!!(u.notify_on&&u.bot_started),botStarted:!!u.bot_started,botLink:botLink()});
 router.get('/me',async(req,res,next)=>{try{
   const u=req.user;
-  const [acts,ws,bonus,welcome,channels,appName,minimumWithdrawal,withdrawalsEnabled,cooldown,rc,inv,invited,wsum,earned,inviter]=await Promise.all([
+  const [acts,ws,bonus,welcome,channels,appName,minimumWithdrawal,withdrawalsEnabled,cooldown,loadingPhoto,rc,inv,invited,wsum,earned,inviter]=await Promise.all([
     query('SELECT title,description,amount,created_at FROM xf_activity WHERE user_id=$1 ORDER BY id DESC LIMIT 20',[u.id]),
     query('SELECT id,network,phone,amount,status,admin_note,fee_percent,fee_amount,payout_amount,created_at FROM xf_withdrawals WHERE user_id=$1 ORDER BY id DESC LIMIT 20',[u.id]),
-    setting('referral_bonus',50),setting('welcome_text',''),setting('required_channels',[]),setting('app_name','Xmas Flex'),setting('minimum_withdrawal',300),setting('withdrawals_enabled',true),setting('withdrawal_cooldown_minutes',0),
+    setting('referral_bonus',50),setting('welcome_text',''),setting('required_channels',[]),setting('app_name','Xmas Flex'),setting('minimum_withdrawal',300),setting('withdrawals_enabled',true),setting('withdrawal_cooldown_minutes',0),setting('loading_profile_photo',''),
     referral.getConfig(query),
     query('SELECT first_name,username,ref_stage,created_at,cardinality(tasks_completed)::int AS done FROM xf_users WHERE referred_by=$1 ORDER BY created_at DESC LIMIT 30',[u.id]),
     query('SELECT COUNT(*)::int n FROM xf_users WHERE referred_by=$1',[u.id]),
@@ -20,7 +20,7 @@ router.get('/me',async(req,res,next)=>{try{
   const wt=s=>Number((wsum.rows.find(x=>x.status===s)||{}).total||0);
   res.json({
     user:{id:String(u.id),firstName:u.first_name,lastName:u.last_name,username:u.username,photoUrl:u.photo_url||'',balance:Number(u.balance),totalEarned:Number(u.total_earned),referrals:u.referrals,invited:invited.rows[0].n,referralEarned:Number(earned.rows[0].total),tasksCompleted:u.tasks_completed.length,referralLink:refLink(u.id),referralCode:String(u.id).slice(-8).toUpperCase(),joinedAt:u.created_at,invitedBy:inviter.rows[0]?(inviter.rows[0].first_name||(inviter.rows[0].username?'@'+inviter.rows[0].username:'A friend')):''},
-    settings:{referralBonus:bonus,welcome,requiredChannels:channels,appName,referral:rc,minimumWithdrawal:Number(minimumWithdrawal||300),withdrawalsEnabled:!!withdrawalsEnabled,withdrawalCooldownMinutes:Number(cooldown||0)},
+    settings:{referralBonus:bonus,welcome,requiredChannels:channels,appName,referral:rc,minimumWithdrawal:Number(minimumWithdrawal||300),withdrawalsEnabled:!!withdrawalsEnabled,withdrawalCooldownMinutes:Number(cooldown||0),loading_profile_photo:loadingPhoto},
     stats:{pending:wt('pending'),redeemed:wt('approved')},
     notifications:notifState(u),
     referralsList:inv.rows.map(r=>({name:r.first_name||(r.username?'@'+r.username:'Friend'),stage:Number(r.ref_stage),done:r.done,at:r.created_at})),

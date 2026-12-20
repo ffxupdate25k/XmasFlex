@@ -24,7 +24,7 @@ This project follows the same flat-file `srv-*` / `web-*` layout as the sample Z
 4. Build command: `npm install`
 5. Start command: `npm start`
 6. In BotFather, configure the Mini App domain to match `PUBLIC_URL` if required by Telegram.
-7. **Referral links need a Main Mini App.** The link `https://t.me/YourBot?startapp=ref_ID` only opens the Mini App (and passes the inviter) when the bot has a *Main Mini App*: BotFather → your bot → Bot Settings → Configure Mini App → Enable Mini App → set the URL to `PUBLIC_URL`. Without it the link just opens the chat and no inviter reaches the app.
+7. Invite links are `https://t.me/<bot>?start=<inviter Telegram ID>` (no Main Mini App needed). `?startapp=ref_ID` links still work if you have a Main Mini App.
 
 The server creates the PostgreSQL tables automatically on first start. Do not share your bot token or database URL.
 
@@ -59,7 +59,7 @@ New files: `srv-task-rules.js`, `srv-tasks.js`, `srv-route-proof.js`, `web-tasks
 
 
 ## Referral rewards (Admin → Settings → Referral reward)
-The invite link is `https://t.me/<bot>?startapp=ref_<telegram id>`. The inviter is recorded the moment the friend opens the Mini App, but **nothing is paid until the friend has joined every required channel and reached the dashboard** (the server re-checks channel membership itself).
+The invite link is `https://t.me/<bot>?start=<telegram id>`. The inviter is saved as a *pending* referral the moment the friend taps Start in the bot (the referrer sees them as "Waiting"), but **nothing is paid until the friend has joined every required channel and reached the dashboard** (the server re-checks channel membership itself).
 - **One step**: the full reward (*Reward*) drops once, at that moment.
 - **Two steps**: *Step 1* drops at that moment; *Step 2* drops when the friend has completed *N* tasks (you choose N). Any completed task counts.
 - Switching the mode later only affects rewards not yet paid. Users referred before this update count as already paid.

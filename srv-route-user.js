@@ -1,5 +1,5 @@
 const express=require('express'),router=express.Router();const {query,tx,setting}=require('./srv-db');const {HttpError}=require('./srv-errors');
-const cfg=require('./srv-config');const {call}=require('./srv-telegram');function refLink(id){if(cfg.BOT_USERNAME)return `https://t.me/${cfg.BOT_USERNAME}${cfg.MINIAPP_SHORTNAME?'/'+cfg.MINIAPP_SHORTNAME:''}?startapp=ref_${id}`;return ''}
+const cfg=require('./srv-config');const {call}=require('./srv-telegram');function refLink(id){return cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=${id}`:''}
 const NETWORKS=['MTN','Airtel','Glo','9mobile'],AMOUNTS=[300,500,1000,2000,5000];
 const referral=require('./srv-referral');
 const botLink=()=>cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=notify`:'';

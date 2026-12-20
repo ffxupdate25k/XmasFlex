@@ -1,15 +1,17 @@
 // Telegram bot webhook.
 //   /start                 marks the bot as started for this user (needed before alerts can be delivered)
 //   /start notify          the "Start the bot" button on Profile → Telegram alerts: also switches alerts ON
-//   /start ref_<id>        remembers the inviter, so a referral still counts if the friend meets the bot first
+//   /start <id>            invite link t.me/<bot>?start=<inviter id> (also /start ref_<id>): saves the inviter right away as a PENDING
+//                          referral; it is paid when the friend opens the Mini App and joins the required channels
 //   my_chat_member         the user blocked / unblocked the bot
 const express=require('express'),router=express.Router();const cfg=require('./srv-config');const {call}=require('./srv-telegram');const {query}=require('./srv-db');
 
 async function onStart(m){
   const from=m.from||{},id=String(from.id||m.chat.id),payload=(m.text.split(/\s+/)[1]||'').trim();
-  const notify=payload==='notify',rm=/^ref_(\d{1,15})$/.exec(payload),ref=rm&&rm[1]!==id?rm[1]:null;
-  await query(`INSERT INTO xf_users(id,first_name,last_name,username,bot_started,notify_on,pending_ref) VALUES($1,$2,$3,$4,TRUE,TRUE,$5::bigint)
+  const notify=payload==='notify',rm=/^(?:ref_)?(\d{1,15})$/.exec(payload),ref=rm&&rm[1]!==id?rm[1]:null;
+  await query(`INSERT INTO xf_users(id,first_name,last_name,username,bot_started,notify_on,pending_ref,referred_by) VALUES($1,$2,$3,$4,TRUE,TRUE,$5::bigint,(SELECT id FROM xf_users WHERE id=$5::bigint))
     ON CONFLICT(id) DO UPDATE SET bot_started=TRUE,notify_on=CASE WHEN $6::boolean THEN TRUE ELSE xf_users.notify_on END,
+    referred_by=CASE WHEN $5::bigint IS NOT NULL AND xf_users.entered_at IS NULL AND xf_users.referred_by IS NULL AND EXISTS(SELECT 1 FROM xf_users r WHERE r.id=$5::bigint AND r.referred_by IS DISTINCT FROM $1::bigint) THEN $5::bigint ELSE xf_users.referred_by END,
     pending_ref=CASE WHEN $5::bigint IS NOT NULL AND xf_users.entered_at IS NULL AND xf_users.referred_by IS NULL THEN $5::bigint ELSE xf_users.pending_ref END`,
     [id,from.first_name||'',from.last_name||'',from.username||'',ref,notify]);
   const keyboard=cfg.PUBLIC_URL?{inline_keyboard:[[{text:'Open Xmas Flex',web_app:{url:cfg.PUBLIC_URL}}]]}:undefined;

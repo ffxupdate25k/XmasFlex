@@ -10,19 +10,38 @@
   <div class="loader-mark">XF</div><b class="loading-title">Xmas Flex</b><span>Getting your dashboard ready…</span>
 </div>
 <main id="app" hidden>
-<header class="top"><div class="brand"><div class="logo">XF</div><div><span class="brand-name">Xmas Flex</span><small>Earn · Withdraw · Enjoy</small></div></div><button class="iconbtn theme-toggle" id="theme" aria-label="Toggle theme">☾</button></header>
+<header class="top"><div class="brand"><div class="logo">A</div><div><span class="brand-name">Airtime Rewards</span><small>Earn · Withdraw · Enjoy</small></div></div><button class="iconbtn theme-toggle" id="theme" aria-label="Toggle theme">☾</button></header>
 <div class="page active" id="home">
-  <div class="welcome-line"><div><div class="eyebrow">WELCOME BACK</div><div class="heading">Hey, <span id="hello">there</span> 👋</div><div class="sub">Your next reward is just a tap away.</div></div><div class="level-chip">✦ Level 1</div></div>
-  <section class="hero"><div class="hero-glow"></div><div class="row"><small>✧ TOTAL AIRTIME BALANCE</small><span class="pill">XF REWARDS</span></div><div class="money" id="balance">₦0</div><div class="hero-earned"><span>↗</span><small>Total earned</small><b id="earned">₦0</b></div><div class="actions"><button class="btn" data-go="withdraw">↗ &nbsp; Withdraw</button><button class="btn secondary" data-go="invite">♧ &nbsp; Invite friends</button></div></section>
-  <div class="grid2"><div class="stat"><span class="muted">Tasks completed</span><b id="tasksCount">0</b></div><div class="stat"><span class="muted">Friends invited</span><b id="refsCount">0</b></div></div>
-  <div class="section section-row">Quick actions <span>EXPLORE XF</span></div><div class="quick-grid"><button class="quick-card" data-go="tasks"><i>✦</i><b>Earn airtime</b><small>Complete tasks</small><span>↗</span></button><button class="quick-card" data-go="gift"><i>🎁</i><b>Gift code</b><small>Redeem a reward</small><span>↗</span></button><button class="quick-card" data-go="withdraw"><i>⚡</i><b>Top up</b><small>Withdraw airtime</small><span>↗</span></button><button class="quick-card" data-go="invite"><i>♧</i><b>Invite friends</b><small>Grow your rewards</small><span>↗</span></button></div>
-  <div class="section">Recent activity</div><div class="card" id="recent"><div class="empty">Loading activity…</div></div>
+  <section class="hero dashboard-balance">
+    <div class="hero-glow"></div>
+    <div class="balance-copy"><small>AIRTIME BALANCE</small><div class="money" id="balance">₦0</div><div class="hero-earned"><small>Total Earned:</small><b id="earned">₦0</b></div></div>
+    <div class="hero-art" aria-hidden="true"><div class="phone-art"><span>☎</span></div></div>
+    <div class="actions"><button class="btn" data-go="gift"><span>♔</span> Redeem Gift Code</button><button class="btn secondary" data-go="invite"><span>♧</span> Invite Friends</button></div>
+  </section>
+  <div class="grid2 dashboard-stats">
+    <div class="stat"><span class="stat-icon">✓</span><div><b id="tasksCount">0</b><small>Tasks Completed</small></div></div>
+    <div class="stat"><span class="stat-icon people">♧</span><div><b id="refsCount">0</b><small>Your Referrals</small></div></div>
+  </div>
+  <div class="section section-row">Airtime Withdrawal <span class="instant">⚡ Instant Top-up</span></div>
+  <div class="network-grid">
+    <button class="network" data-go="withdraw"><span class="network-logo mtn">MTN</span><b>MTN</b></button>
+    <button class="network" data-go="withdraw"><span class="network-logo airtel">⌁</span><b>Airtel</b></button>
+    <button class="network" data-go="withdraw"><span class="network-logo glo">glo</span><b>Glo</b></button>
+    <button class="network" data-go="withdraw"><span class="network-logo nine">9</span><b>9mobile</b></button>
+  </div>
+  <div class="section">Quick Actions</div>
+  <div class="quick-grid dashboard-quick">
+    <button class="quick-card primary-quick" data-go="invite"><i>♧</i><b>Invite Friends</b></button>
+    <button class="quick-card secondary-quick" data-go="tasks"><i>▣</i><b>Earn More</b></button>
+  </div>
+  <div class="section section-row recent-heading">Recent Activity <button class="view-all" data-go="profile">View All →</button></div>
+  <div class="card activity-card" id="recent"><div class="empty">Loading activity…</div></div>
 </div>
 <div class="page" id="invite"><div class="heading">Invite friends</div><div class="sub">Share your link and earn rewards when friends join.</div><div class="card"><div class="muted">Reward per referral</div><div class="money" id="refBonus">₦100</div><label class="muted" for="refLink">Your invite link</label><input class="field" id="refLink" readonly><button class="btn full" id="copyRef">Copy invite link</button><div class="notice">Your referral reward is credited when a new user joins through your personal link.</div></div></div>
 <div class="page" id="tasks"><div class="heading">Earn airtime</div><div class="sub">Complete tasks to grow your reward balance.</div><div class="card" id="taskList"><div class="empty">Loading tasks…</div></div></div>
 <div class="page" id="withdraw"><div class="heading">Withdraw airtime</div><div class="sub">Choose a network, amount and phone number.</div><div class="card"><div class="muted">Available balance</div><div class="money" id="withdrawBalance">₦0</div><div class="section">Select network</div><div class="networks" id="networks"></div><div class="section">Choose amount</div><div class="amounts" id="amounts"></div><label class="muted" for="phone">Phone number</label><input class="field" id="phone" inputmode="numeric" maxlength="11" placeholder="08012345678"><button class="btn full" id="withdrawBtn">Request airtime</button><p class="muted">Requests are reviewed by the admin before airtime is sent.</p></div><div class="section">Withdrawal history</div><div class="card" id="withdrawHistory"><div class="empty">No withdrawal requests yet.</div></div></div>
 <div class="page" id="gift"><div class="heading">Gift code</div><div class="sub">Have a code? Redeem it here.</div><div class="card"><input class="field" id="giftCode" placeholder="Enter gift code"><button class="btn full" id="giftBtn">Redeem code</button></div></div>
-<div class="page" id="profile"><div class="heading">My profile</div><div class="sub">Your Xmas Flex account details.</div><div class="card profile"><div class="avatar">👤</div><div class="grow"><b id="profileName">User</b><div class="muted" id="profileId"></div></div></div><div class="grid2"><div class="stat"><span class="muted">Balance</span><b id="profileBalance">₦0</b></div><div class="stat"><span class="muted">Total earned</span><b id="profileEarned">₦0</b></div></div></div>
+<div class="page" id="profile"><div class="heading">My profile</div><div class="sub">Your Xmas Flex account details.</div><div class="card profile"><div class="avatar">👤</div><div class="grow"><b id="profileName">User</b><div class="muted" id="profileId"></div></div></div><div class="grid2"><div class="stat"><span class="muted">Balance</span><b id="profileBalance">₦0</b></div><div class="stat"><span class="muted">Total earned</span><b id="profileEarned">₦0</b></div></div><button class="btn full admin-profile-btn hidden" id="profileAdminBtn" data-go="admin">⚙ &nbsp; Admin Panel</button></div>
 <div class="page" id="admin"><div class="heading">Admin dashboard</div><div class="sub">Manage your Xmas Flex rewards platform.</div><div id="adminStats"></div><div class="admin-tabs"><button class="btn small" data-admin-tab="withdrawals">Withdrawals</button><button class="btn small secondary" data-admin-tab="users">Users</button><button class="btn small secondary" data-admin-tab="tasks">Tasks</button><button class="btn small secondary" data-admin-tab="codes">Gift codes</button><button class="btn small secondary" data-admin-tab="settings">Settings</button></div>
 <section class="admin-panel active" id="admin-withdrawals"><div class="card" id="adminWithdrawals"></div></section>
 <section class="admin-panel" id="admin-users"><div class="card"><input class="field" id="userSearch" placeholder="Search users"><button class="btn" id="searchUsers">Search</button><div id="adminUsers"></div><div class="section">Adjust user balance</div><input class="field" id="balanceUser" placeholder="Telegram user ID"><input class="field" id="balanceAmount" type="number" placeholder="Amount (+ or -)"><button class="btn" id="adjustBalance">Update balance</button></div></section>

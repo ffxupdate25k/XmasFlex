@@ -1,0 +1,11 @@
+require('dotenv').config();
+const path=require('path'),fs=require('fs'),express=require('express');const cfg=require('./srv-config');const {init}=require('./srv-db');const {auth,admin}=require('./srv-auth');const {HttpError}=require('./srv-errors');
+const app=express();app.disable('x-powered-by');app.set('trust proxy',1);app.get('/healthz',(req,res)=>res.send('ok'));
+app.use('/telegram',require('./srv-route-webhook'));
+app.use('/api/admin',express.json({limit:'100kb'}),auth,admin,require('./srv-route-admin'));
+app.use('/api',express.json({limit:'100kb'}),auth,require('./srv-route-user'));
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
+app.get('/',(req,res)=>res.sendFile(path.join(__dirname,'web-index.html')));
+app.get(/^\/(web-[A-Za-z0-9._-]+\.(?:html|js|css|png|jpe?g|svg))$/,(req,res,next)=>{const f=req.params[0],p=path.join(__dirname,f);if(!fs.existsSync(p))return next();res.type(mime[path.extname(f)]||'application/octet-stream');res.sendFile(p)});
+app.use((e,req,res,next)=>{if(e instanceof HttpError)return res.status(e.status).json({...e.extra,error:e.message});if(e.type==='entity.parse.failed')return res.status(400).json({error:'Invalid request.'});console.error(e);res.status(500).json({error:'Server error. Check application logs.'})});
+(async()=>{if(!process.env.DATABASE_URL)throw Error('DATABASE_URL is required.');if(!cfg.BOT_TOKEN)throw Error('BOT_TOKEN is required.');await init();app.listen(cfg.PORT,async()=>{console.log('Xmas Flex listening on '+cfg.PORT);try{const tg=require('./srv-telegram');await tg.setup();console.log('Telegram Mini App menu and webhook configured.')}catch(e){console.error('Telegram setup warning:',e.message)}})})().catch(e=>{console.error('Startup failed:',e);process.exit(1)});

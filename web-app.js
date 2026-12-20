@@ -124,6 +124,20 @@ async function toggleNotifications(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.user)api('/notifications').then(s=>{state.notif=s;drawNotif()}).catch(()=>{})});
 
+/* ---------- permission for the bot to message the user ---------- */
+// Telegram shows its own "allow this bot to message you" prompt. On accept the server sends the welcome message.
+// If they decline, nothing breaks, and we don't ask again for a week.
+function askWriteAccess(){
+  if(!tg?.requestWriteAccess||state.notif.botStarted)return;
+  try{const t=Number(localStorage.getItem('xf_wa_denied')||0);if(t&&Date.now()-t<6048e5)return}catch{}
+  try{
+    tg.requestWriteAccess(allowed=>{
+      if(allowed){api('/write-access','POST',{allowed:true}).then(()=>api('/notifications')).then(s=>{state.notif=s;drawNotif()}).catch(()=>{})}
+      else{try{localStorage.setItem('xf_wa_denied',String(Date.now()))}catch{}}
+    });
+  }catch{}
+}
+
 /* ---------- wiring ---------- */
 const tasksUI=createTasks({refresh:()=>refresh()});
 const loadTasks=()=>tasksUI.load();
@@ -171,5 +185,6 @@ $('channelLogout').onclick=()=>{if(tg?.close)tg.close();};
   await refresh();await loadTasks();
   $('loading').remove();$('app').hidden=false;$('bottomNav').hidden=false;
   renderNetworks();renderAmounts();$('walletForm').classList.add('hidden');$('withdrawHistory').classList.add('hidden');
+  askWriteAccess();
   if(await enterApp()){await refresh();nav('home')}
 }catch(e){$('loading').innerHTML='<div class="loader-mark">XF</div><b class="loading-title">Could not open dashboard</b><p>'+esc(e.message)+'</p><button class="btn" id="retryLoad">Try again</button><small>Check your bot token, database connection and Mini App setup.</small>';document.getElementById('retryLoad').onclick=()=>location.reload()}})();

@@ -1,5 +1,5 @@
 const express=require('express'),router=express.Router();const {query,tx,setting}=require('./srv-db');const {HttpError}=require('./srv-errors');
-const cfg=require('./srv-config');const {call}=require('./srv-telegram');function refLink(id){return cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=${id}`:''}
+const cfg=require('./srv-config');const {call}=require('./srv-telegram');function refLink(id){return cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}${cfg.MINIAPP_SHORTNAME?'/'+cfg.MINIAPP_SHORTNAME:''}?startapp=ref_${id}`:''}
 const NETWORKS=['MTN','Airtel','Glo','9mobile'],AMOUNTS=[300,500,1000,2000,5000];
 const referral=require('./srv-referral');
 const botLink=()=>cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=notify`:'';
@@ -51,6 +51,19 @@ const enter=async(req,res,next)=>{try{
 }catch(e){next(e)}};
 router.post('/enter',enter);
 router.post('/verify-channels',enter);
+
+// ---------- Permission to message the user ----------
+// The Mini App calls Telegram's requestWriteAccess on open. When the user accepts, the bot may message them, so we
+// mark the bot as started, switch alerts on and send the welcome message automatically (only the first time).
+router.post('/write-access',async(req,res,next)=>{try{
+  if(!(req.body||{}).allowed)return res.json({ok:true,allowed:false});
+  const r=await query('UPDATE xf_users SET bot_started=TRUE,notify_on=TRUE WHERE id=$1 AND bot_started=FALSE RETURNING id',[req.user.id]);
+  if(r.rowCount){
+    const kb=cfg.PUBLIC_URL?{inline_keyboard:[[{text:'Open Xmas Flex',web_app:{url:cfg.PUBLIC_URL}}]]}:undefined;
+    await call('sendMessage',{chat_id:req.user.id,text:'🎄 Welcome to Xmas Flex! Earn airtime by completing tasks and inviting friends.\n\n🔔 Notifications are on: you will get alerts here for referral rewards, task approvals and payouts. You can switch them off any time in Profile → Telegram alerts.',reply_markup:kb}).catch(()=>{});
+  }
+  res.json({ok:true,allowed:true,welcomed:r.rowCount>0});
+}catch(e){next(e)}});
 
 // ---------- Telegram alerts switch ----------
 // Turning ON needs the bot to have been started (Telegram only lets a bot message people who pressed Start).

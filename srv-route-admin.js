@@ -30,14 +30,16 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name'];
-router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);res.json(o)}));
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids'];
+router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);const defaults={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4'};o.geodnatech_network_ids={...defaults,...(o.geodnatech_network_ids||{})};o.geodnatech_token_set=!!(await setting('geodnatech_api_token',''));o.geodnatech_api_token='';res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
   if(b.referral_mode!==undefined){if(!['one','two'].includes(b.referral_mode))throw new HttpError(400,'Referral reward must be one step or two steps.');await setSetting('referral_mode',b.referral_mode)}
   if(b.referral_tasks_required!==undefined){const v=Number(b.referral_tasks_required);if(!Number.isSafeInteger(v)||v<1)throw new HttpError(400,'Required tasks must be 1 or more.');await setSetting('referral_tasks_required',v)}
-  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_tasks'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0)throw new HttpError(400,'Numeric settings must be zero or higher.');await setSetting(k,v)}
+  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_tasks','withdrawal_fee_percent'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0||(k==='withdrawal_fee_percent'&&v>100))throw new HttpError(400,k==='withdrawal_fee_percent'?'Withdrawal fee must be between 0 and 100%.':'Numeric settings must be zero or higher.');await setSetting(k,v)}
   for(const k of ['withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
+  if(b.geodnatech_api_token!==undefined){const token=clean(b.geodnatech_api_token,300);if(token)await setSetting('geodnatech_api_token',token)}
+  if(b.geodnatech_network_ids!==undefined){const ids=b.geodnatech_network_ids||{};const out={};for(const n of ['MTN','Airtel','Glo','9mobile']){const v=String(ids[n]??'').trim();if(v&&!/^\d{1,10}$/.test(v))throw new HttpError(400,'Network IDs must be numeric.');out[n]=v}await setSetting('geodnatech_network_ids',out)}
   if(b.welcome_text!==undefined)await setSetting('welcome_text',clean(b.welcome_text,500));
   if(b.app_name!==undefined)await setSetting('app_name',clean(b.app_name,60)||'Xmas Flex');
   await audit(req.user.id,'Settings updated',Object.keys(b).join(', '));
@@ -190,8 +192,17 @@ router.post('/tasks/:id/toggle',wrap(async(req,res)=>{
   await audit(req.user.id,r.rows[0].active?'Task resumed':'Task paused',r.rows[0].title);res.json({ok:true,active:r.rows[0].active});
 }));
 router.delete('/tasks/:id',wrap(async(req,res)=>{
-  const r=await query('DELETE FROM xf_tasks WHERE id=$1 RETURNING title',[req.params.id]);
-  if(r.rowCount)await audit(req.user.id,'Task deleted',r.rows[0].title);res.json({ok:true});
+  const id=String(req.params.id);
+  if(!/^\d+$/.test(id))throw new HttpError(400,'Invalid task ID.');
+  const r=await tx(async q=>{
+    const found=await q('SELECT title FROM xf_tasks WHERE id=$1 FOR UPDATE',[id]);
+    if(!found.rowCount)throw new HttpError(404,'Task not found.');
+    await q('DELETE FROM xf_task_submissions WHERE task_id=$1',[id]);
+    await q('UPDATE xf_users SET tasks_completed=array_remove(tasks_completed,$1)',[id]);
+    await q('DELETE FROM xf_tasks WHERE id=$1',[id]);
+    return found.rows[0];
+  });
+  await audit(req.user.id,'Task deleted',r.title);res.json({ok:true,deleted:true,id});
 }));
 
 // ---------- Screenshot proofs ----------
@@ -218,6 +229,20 @@ router.post('/proofs/:id/review',wrap(async(req,res)=>{
   res.json({ok:true});
 }));
 
+// ---------- Geodnatech provider ----------
+const geoRequest=async(path,method='GET',body)=>{
+  const token=await setting('geodnatech_api_token','');
+  if(!token)throw new HttpError(400,'Geodnatech API token is not configured in Admin Settings.');
+  const response=await fetch('https://geodnatech.com/api/'+path+'/',{method,headers:{Authorization:'Token '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const raw=await response.text();let data;try{data=JSON.parse(raw)}catch{data={detail:raw.slice(0,500)}};
+  if(!response.ok)throw new HttpError(502,'Geodnatech API error ('+response.status+'): '+clean(data.detail||data.message||data.error||'Request failed',300));
+  return data;
+};
+router.get('/geodnatech/balance',wrap(async(req,res)=>{
+  const data=await geoRequest('user');
+  res.json({ok:true,account:data});
+}));
+
 // ---------- Withdrawals ----------
 router.get('/withdrawals',wrap(async(req,res)=>{
   const st=['pending','approved','rejected'].includes(req.query.status)?req.query.status:'pending';
@@ -225,25 +250,47 @@ router.get('/withdrawals',wrap(async(req,res)=>{
     query('SELECT w.*,u.username,u.first_name FROM xf_withdrawals w JOIN xf_users u ON u.id=w.user_id WHERE w.status=$1 ORDER BY w.id DESC LIMIT 100',[st]),
     query('SELECT status,COUNT(*)::int n FROM xf_withdrawals GROUP BY status')]);
   const counts={pending:0,approved:0,rejected:0};c.rows.forEach(x=>counts[x.status]=x.n);
-  res.json({withdrawals:r.rows.map(w=>({...w,amount:Number(w.amount)})),counts});
+  res.json({withdrawals:r.rows.map(w=>({...w,amount:Number(w.amount),fee_amount:Number(w.fee_amount||0),payout_amount:Number(w.payout_amount||0),fee_percent:Number(w.fee_percent||0)})),counts});
 }));
 router.post('/withdrawals/:id/review',wrap(async(req,res)=>{
   const action=req.body.action,note=clean(req.body.note,250);
   if(!['approve','reject'].includes(action))throw new HttpError(400,'Invalid action.');
-  const w=await tx(async q=>{
-    const r=await q("SELECT * FROM xf_withdrawals WHERE id=$1 AND status='pending' FOR UPDATE",[req.params.id]);
-    if(!r.rowCount)throw new HttpError(404,'Pending request not found (it may already be reviewed).');
-    const w=r.rows[0];
-    await q('UPDATE xf_withdrawals SET status=$2,admin_note=$3,reviewed_at=NOW() WHERE id=$1',[w.id,action==='approve'?'approved':'rejected',note]);
-    if(action==='reject'){
-      await q('UPDATE xf_users SET balance=balance+$2 WHERE id=$1',[w.user_id,w.amount]);
-      await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal refunded',$2,$3)",[w.user_id,note||'Withdrawal rejected',w.amount]);
-    }else await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal approved',$2,0)",[w.user_id,note||'Your airtime request was approved.']);
-    return w;
-  });
-  await audit(req.user.id,action==='approve'?'Withdrawal approved':'Withdrawal rejected',`#${w.id} ₦${w.amount} ${w.network} ${w.phone}`);
-  notifyUser(w.user_id,action==='approve'?`✅ Your ₦${Number(w.amount).toLocaleString()} ${w.network} airtime request has been approved.${note?'\n\n'+note:''}`:`❌ Your ₦${Number(w.amount).toLocaleString()} withdrawal was rejected and the amount was refunded to your balance.${note?'\n\nReason: '+note:''}`);
-  res.json({ok:true});
+  if(action==='reject'){
+    const w=await tx(async q=>{
+      const r=await q("SELECT * FROM xf_withdrawals WHERE id=$1 AND status='pending' FOR UPDATE",[req.params.id]);
+      if(!r.rowCount)throw new HttpError(404,'Pending request not found (it may already be reviewed).');
+      const row=r.rows[0];
+      await q("UPDATE xf_withdrawals SET status='rejected',admin_note=$2,reviewed_at=NOW() WHERE id=$1",[row.id,note]);
+      await q('UPDATE xf_users SET balance=balance+$2 WHERE id=$1',[row.user_id,row.amount]);
+      await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal refunded',$2,$3)",[row.user_id,note||'Withdrawal rejected',row.amount]);
+      return row;
+    });
+    await audit(req.user.id,'Withdrawal rejected',`#${w.id} ₦${w.amount} ${w.network} ${w.phone}`);
+    notifyUser(w.user_id,`❌ Your ₦${Number(w.amount).toLocaleString()} withdrawal was rejected and refunded.${note?'\n\nReason: '+note:''}`);
+    return res.json({ok:true});
+  }
+  // Claim the request before contacting the provider. This prevents two admins paying the same request.
+  const claimed=await query("UPDATE xf_withdrawals SET status='processing' WHERE id=$1 AND status='pending' RETURNING *",[req.params.id]);
+  if(!claimed.rowCount)throw new HttpError(409,'This withdrawal is already being processed or reviewed.');
+  const w=claimed.rows[0];
+  try{
+    const feePercent=Number(await setting('withdrawal_fee_percent',0));
+    const feeAmount=Math.floor(Number(w.amount)*feePercent/100);
+    const payoutAmount=Math.max(0,Number(w.amount)-feeAmount);
+    const ids={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4',...(await setting('geodnatech_network_ids',{}))};
+    const networkId=ids[w.network];
+    if(!networkId)throw new Error('Geodnatech network ID for '+w.network+' is not configured in Admin Settings.');
+    const result=await geoRequest('topup','POST',{network:Number(networkId),amount:payoutAmount,mobile_number:w.phone,Ported_number:true,airtime_type:'VTU'});
+    if(result.success===false||result.status==='failed'||result.status==='error')throw new Error(clean(result.message||result.detail||'Provider rejected the top-up.',300));
+    await query("UPDATE xf_withdrawals SET status='approved',admin_note=$2,reviewed_at=NOW(),fee_percent=$3,fee_amount=$4,payout_amount=$5 WHERE id=$1 AND status='processing'",[w.id,note,feePercent,feeAmount,payoutAmount]);
+    await query("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal approved',$2,0)",[w.user_id,note||'Your airtime request was sent to Geodnatech.']);
+    await audit(req.user.id,'Withdrawal approved',`#${w.id} ₦${w.amount}; net ₦${payoutAmount}; ${w.network} ${w.phone}`);
+    notifyUser(w.user_id,`✅ Your ₦${Number(w.amount).toLocaleString()} ${w.network} airtime request was sent. Net airtime: ₦${payoutAmount.toLocaleString()} after ${feePercent}% fee.${note?'\n\n'+note:''}`);
+    res.json({ok:true,payoutAmount,feeAmount});
+  }catch(e){
+    await query("UPDATE xf_withdrawals SET status='pending' WHERE id=$1 AND status='processing'",[w.id]);
+    throw e instanceof HttpError?e:new HttpError(502,'Geodnatech payout failed: '+clean(e.message,250)+' The request remains pending.');
+  }
 }));
 
 // ---------- Gift / promo codes ----------

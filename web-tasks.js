@@ -62,7 +62,7 @@ function actions(t){
 const hint=t=>t.verify_type==='screenshot'?'Open the link, complete the task, then upload a screenshot as proof.'
   :t.verify_type==='timer'?`Stay on the task for ${t.timer_seconds}s after you start.`
   :t.verify_type==='auto'?'Join first, then tap Verify.':'Invite at least one friend to unlock this reward.';
-const row=t=>`<div class="item xt-task"><div class="itemicon">✦</div><div class="grow"><div class="xt-head"><b>${esc(t.title)}</b>${t.reward>0?`<span class="reward">+${money(t.reward)}</span>`:''}</div>
+const row=t=>`<div class="item xt-task"><div class="itemicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg></div><div class="grow"><div class="xt-head"><b>${esc(t.title)}</b>${t.reward>0?`<span class="reward">+${money(t.reward)}</span>`:''}</div>
   ${t.description?`<div class="muted">${esc(t.description)}</div>`:''}<div class="xt-hint">${esc(hint(t))}</div>
   ${t.status==='rejected'?`<div class="xt-reject">Your last screenshot was rejected${t.note?': '+esc(t.note):'.'} Please upload a new one.</div>`:''}
   <div class="acts">${actions(t)}</div></div></div>`;

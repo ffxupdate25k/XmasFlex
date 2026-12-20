@@ -29,7 +29,10 @@ async function init(){
  ALTER TABLE xf_tasks ADD COLUMN IF NOT EXISTS task_type TEXT NOT NULL DEFAULT 'once';
  ALTER TABLE xf_tasks ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
  ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS admin_note TEXT DEFAULT '';
- ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;`);
+ ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS fee_percent NUMERIC(5,2) NOT NULL DEFAULT 0;
+ ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS fee_amount BIGINT NOT NULL DEFAULT 0;
+ ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS payout_amount BIGINT NOT NULL DEFAULT 0;`);
  // Task system (ported from NexBit): verification type, countdown, channel check, order, completion limit, phase.
  await query(`ALTER TABLE xf_tasks ADD COLUMN IF NOT EXISTS verify_type TEXT NOT NULL DEFAULT 'timer';
  ALTER TABLE xf_tasks ADD COLUMN IF NOT EXISTS chat_id TEXT NOT NULL DEFAULT '';
@@ -65,8 +68,12 @@ async function init(){
  const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_tasks:0,withdrawals_enabled:true,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");
- const c=await query('SELECT COUNT(*)::int n FROM xf_tasks');
- if(!c.rows[0].n) await query('INSERT INTO xf_tasks(title,description,reward,task_type,verify_type,sort_order) VALUES ($1,$2,$3,$4,$5,1),($6,$7,$8,$9,$10,2)', ['Welcome to Xmas Flex','Explore your new rewards app.',25,'once','timer','Invite a friend','Invite at least one friend to Xmas Flex.',50,'referral','referral']);
+ const seeded=await query("SELECT 1 FROM xf_settings WHERE key='tasks_seeded'");
+ if(!seeded.rowCount){
+  const c=await query('SELECT COUNT(*)::int n FROM xf_tasks');
+  if(!c.rows[0].n) await query('INSERT INTO xf_tasks(title,description,reward,task_type,verify_type,sort_order) VALUES ($1,$2,$3,$4,$5,1),($6,$7,$8,$9,$10,2)', ['Welcome to Xmas Flex','Explore your new rewards app.',25,'once','timer','Invite a friend','Invite at least one friend to Xmas Flex.',50,'referral','referral']);
+  await query("INSERT INTO xf_settings(key,value) VALUES('tasks_seeded','true') ON CONFLICT(key) DO NOTHING");
+ }
 }
 async function setting(k,d=null){const r=await query('SELECT value FROM xf_settings WHERE key=$1',[k]);return r.rowCount?r.rows[0].value:d;}
 async function setSetting(k,v){await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,JSON.stringify(v)]);}

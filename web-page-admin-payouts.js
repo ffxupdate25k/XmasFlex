@@ -8,10 +8,11 @@ export default{async render(el){
       <div class="adm-between"><b class="adm-big">${money(w.amount)}</b><span class="adm-badge ${w.status}">${esc(w.status)}</span></div>
       <div class="adm-line"><span>${esc(w.network)}</span><b>${esc(w.phone)}</b><button class="btn small secondary" data-copy="${esc(w.phone)}">Copy</button></div>
       <div class="adm-dim">${person(w)} · ID ${w.user_id} · ${when(w.created_at)}</div>
+      <div class="adm-note">Requested: ${money(w.amount)} · Fee (${Number(w.fee_percent||0)}%): ${money(w.fee_amount||0)} · Net payout: <b>${money(w.payout_amount??w.amount)}</b></div>
       ${w.admin_note?`<div class="adm-note">Note: ${esc(w.admin_note)}</div>`:''}
       ${w.status==='pending'?`<input class="field adm-in" data-note="${w.id}" maxlength="200" placeholder="Note to user (optional)"><div class="adm-acts"><button class="btn small" data-act="approve" data-id="${w.id}">✓ Approve</button><button class="btn small danger" data-act="reject" data-id="${w.id}">✕ Reject &amp; refund</button></div>`:''}
     </div>`).join(''):`<div class="card empty">No ${filter} withdrawals.</div>`}
-    ${filter==='pending'&&d.withdrawals.length?'<p class="adm-dim center">Approving records your decision and messages the user. Send the airtime yourself first.</p>':''}`;
+    ${filter==='pending'&&d.withdrawals.length?'<p class="adm-dim center">Approval submits the net amount to the configured payout provider (once API integration is configured).</p>':''}`;
     el.querySelectorAll('[data-seg]').forEach(b=>b.onclick=()=>{filter=b.dataset.seg;draw().catch(fail)});
     el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy));
     el.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{

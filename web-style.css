@@ -67,3 +67,16 @@ textarea.adm-in{min-height:96px;resize:vertical}
 .tgl.on{background:var(--purple)}
 .tgl.on:before{transform:translateX(19px)}
 .ref-row small{display:block}
+
+/* Refined vector icon system: crisp line icons instead of emoji glyphs. */
+.ui-icon{font-style:normal;width:58px!important;height:58px!important;border-radius:19px!important;display:grid!important;place-items:center!important;background:linear-gradient(145deg,#f0edff,#e5e0ff)!important;color:#6243dc!important;box-shadow:inset 0 1px 0 #fff,0 7px 16px #5134b51c;border:1px solid #ded7ff;transition:transform .18s ease,box-shadow .18s ease}
+.ui-icon svg,.ui-nav-icon svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.quick-card:active .ui-icon{transform:translateY(2px) scale(.96);box-shadow:inset 0 2px 5px #5134b522}
+.quick-card:nth-child(2) .ui-icon{background:linear-gradient(145deg,#e2fbfc,#d2f4f5)!important;color:#0797a8!important;border-color:#c3eef0}
+.quick-card:nth-child(3) .ui-icon{background:linear-gradient(145deg,#fff2dc,#ffe7c0)!important;color:#c27a14!important;border-color:#f6dfb9}
+.nav button .ui-nav-icon{width:29px;height:27px;display:grid;place-items:center}
+.nav button .ui-nav-icon svg{width:22px;height:22px;stroke-width:1.9}
+.nav button.active .ui-nav-icon{color:var(--purple)}
+
+/* Consistent vector icon treatment across profile actions and task rows. */
+.profile-actions .ui-icon{width:48px!important;height:48px!important;flex:0 0 48px;border-radius:16px!important}.profile-actions .ui-icon svg,.itemicon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.itemicon{display:grid;place-items:center}

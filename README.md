@@ -36,9 +36,21 @@ The server creates the PostgreSQL tables automatically on first start. Do not sh
 - Soft green styling with dark and light themes.
 
 ## Important operational note
-Withdrawal approval records an admin decision; it does not send airtime. Connect a trusted VTU provider API before advertising automatic airtime delivery. Approve a request only after airtime has actually been sent. Task claims currently use the configured task type and referral check; external channel membership or screenshot-proof verification is not implemented in this starter. Add provider-specific verification before paying rewards for external actions.
+Withdrawal approval records an admin decision; it does not send airtime. Connect a trusted VTU provider API before advertising automatic airtime delivery. Approve a request only after airtime has actually been sent. Tasks are verified by a countdown, a real channel/group membership check, an admin-reviewed screenshot, or a referral (see Tasks below).
 
 
 ## Admin panel
 Open Profile → Admin Panel (visible to admins only). Tabs: Overview (stats, 7-day signups, top referrers), Withdrawals (pending/approved/rejected, copy number, approve or reject+refund with a note, user is notified by the bot), Users (search, sort, ban, adjust balance, message, make admin), Tasks (create/edit/pause/delete, claim counts), Gift codes (generate, enable/disable, delete), Channels (add/remove with bot-admin check), Broadcast (text, photo, buttons, progress), Settings (app name, bonus, limits, withdrawals switch, maintenance mode), Admins, Activity log.
 Admins listed in `ADMIN_IDS` are permanent; more can be added from the panel.
+
+
+## Tasks (ported from NexBit, plus screenshot proof)
+Every task has a **verification type**:
+- **Timer**: the user taps *Start & Verify*, the link opens, a server-side countdown runs, and the reward is credited automatically when it ends.
+- **Auto**: the user joins a channel/group and taps *Verify*; the bot checks membership with `getChatMember`. The bot must be an admin there (checked when you save the task).
+- **Screenshot** (new): the user opens the link, completes the task and uploads a screenshot (shrunk in the browser, stored in PostgreSQL). It appears in **Admin → Proofs**. Approving pays the reward and notifies the user; rejecting (with an optional reason) lets the user upload again. Admins get a Telegram message when a new proof arrives, and the Overview shows how many are waiting.
+- **Referral**: claimable once the user has invited at least one friend.
+
+Shared NexBit features: tasks are grouped into phases (Telegram → Telegram Bot → External Link) that the user works through in order, with an automatic move to the next phase; the phase is derived from the link, never picked by hand; finished tasks disappear and an "all done" message appears; **maximum users per task** (0 = unlimited, the task is removed automatically when full); **Move Up / Move Down** ordering saved instantly; edit, pause/resume and delete.
+
+New files: `srv-task-rules.js`, `srv-tasks.js`, `srv-route-proof.js`, `web-tasks.js`, `web-page-admin-proofs.js`. The database migrates itself on start (new `xf_tasks` columns and the `xf_task_submissions` table); existing tasks and claims are kept.

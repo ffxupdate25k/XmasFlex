@@ -2,7 +2,7 @@
 import {api,esc,money,toast} from './web-api.js';
 const tg=window.Telegram?.WebApp;
 export {esc,money,toast};
-export const A={get:p=>api('/admin'+p),post:(p,b)=>api('/admin'+p,'POST',b||{}),del:p=>api('/admin'+p,'DELETE')};
+export const A={get:p=>api('/admin'+p),post:(p,b)=>api('/admin'+p,'POST',b||{}),put:(p,b)=>api('/admin'+p,'PUT',b||{}),del:p=>api('/admin'+p,'DELETE')};
 export const fail=e=>{haptic('error');toast(e?.message||'Something went wrong')};
 export const haptic=t=>{try{t==='error'?tg?.HapticFeedback?.notificationOccurred('error'):tg?.HapticFeedback?.notificationOccurred('success')}catch{}};
 export const ok=msg=>{haptic('success');toast(msg)};

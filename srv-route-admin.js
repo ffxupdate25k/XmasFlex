@@ -2,6 +2,7 @@
 const express=require('express'),router=express.Router();
 const cfg=require('./srv-config');const {query,tx,setting,setSetting,audit}=require('./srv-db');const {HttpError}=require('./srv-errors');
 const {call}=require('./srv-telegram');const broadcast=require('./srv-broadcast');
+const taskSvc=require('./srv-tasks');const {categorizeTask,normalizeChat,normalizeLink}=require('./srv-task-rules');
 const wrap=fn=>(req,res,next)=>fn(req,res).catch(next);
 const notifyUser=(id,text)=>call('sendMessage',{chat_id:id,text}).catch(()=>{});
 const isId=v=>/^\d{1,15}$/.test(String(v));
@@ -9,7 +10,7 @@ const clean=(v,n)=>String(v??'').trim().slice(0,n);
 
 // ---------- Overview ----------
 router.get('/overview',wrap(async(req,res)=>{
-  const [u,wd,tk,gc,days,top]=await Promise.all([
+  const [u,wd,tk,gc,days,top,pp]=await Promise.all([
     query(`SELECT COUNT(*)::int users,
       COUNT(*) FILTER(WHERE created_at>NOW()-INTERVAL '24 hours')::int new24,
       COUNT(*) FILTER(WHERE last_seen>NOW()-INTERVAL '24 hours')::int active24,
@@ -18,13 +19,14 @@ router.get('/overview',wrap(async(req,res)=>{
     query("SELECT status,COUNT(*)::int n,COALESCE(SUM(amount),0)::bigint amount FROM xf_withdrawals GROUP BY status"),
     query('SELECT COUNT(*)::int n FROM xf_tasks WHERE active'),
     query('SELECT COUNT(*)::int n FROM xf_gift_codes WHERE active AND uses_left>0'),
-    query(`SELECT to_char(d,'Dy') day,COUNT(u.id)::int n FROM generate_series(CURRENT_DATE-6,CURRENT_DATE,'1 day') d LEFT JOIN xf_users u ON u.created_at::date=d::date GROUP BY d ORDER BY d`),
-    query('SELECT id,first_name,username,referrals FROM xf_users WHERE referrals>0 ORDER BY referrals DESC LIMIT 5')
+    query(`SELECT to_char(d,'Dy') AS day,COUNT(u.id)::int AS n FROM generate_series(CURRENT_DATE-6,CURRENT_DATE,'1 day') d LEFT JOIN xf_users u ON u.created_at::date=d::date GROUP BY d ORDER BY d`),
+    query('SELECT id,first_name,username,referrals FROM xf_users WHERE referrals>0 ORDER BY referrals DESC LIMIT 5'),
+    query("SELECT COUNT(*)::int AS n FROM xf_task_submissions WHERE status='pending' AND image IS NOT NULL")
   ]);
   const by=s=>{const r=wd.rows.find(x=>x.status===s);return{count:r?r.n:0,amount:r?Number(r.amount):0}};
   const x=u.rows[0];
   res.json({users:x.users,new24:x.new24,active24:x.active24,banned:x.banned,totalBalance:Number(x.balance),totalEarned:Number(x.earned),referrals:x.referrals,
-    pending:by('pending'),approved:by('approved'),rejected:by('rejected'),activeTasks:tk.rows[0].n,activeCodes:gc.rows[0].n,signups:days.rows,topReferrers:top.rows});
+    pending:by('pending'),approved:by('approved'),rejected:by('rejected'),activeTasks:tk.rows[0].n,pendingProofs:pp.rows[0].n,activeCodes:gc.rows[0].n,signups:days.rows,topReferrers:top.rows});
 }));
 
 // ---------- Settings ----------
@@ -123,18 +125,62 @@ router.post('/users/:id/message',wrap(async(req,res)=>{
 }));
 
 // ---------- Tasks ----------
+// verify_type: timer (countdown), auto (bot checks channel/group), screenshot (admin reviews an upload), referral (needs 1+ invite).
+async function validateTask(b){
+  const title=clean(b.title,120),description=clean(b.description,500),reward=Number(b.reward);
+  const verify=['timer','auto','screenshot','referral'].includes(b.verify_type)?b.verify_type:'timer';
+  const link=normalizeLink(b.link),active=b.active!==false;
+  const max=Math.max(0,Math.floor(Number(b.max_completions??0)));
+  if(!title)throw new HttpError(400,'Enter a task title.');
+  if(!Number.isSafeInteger(reward)||reward<0||reward>1000000)throw new HttpError(400,'Enter a valid whole-number reward.');
+  if(!Number.isFinite(max))throw new HttpError(400,'Enter a valid completion limit.');
+  if(link&&!/^https?:\/\//i.test(link))throw new HttpError(400,'The link must start with https://');
+  let chat_id='',timer_seconds=10;
+  if(verify==='auto'){
+    chat_id=normalizeChat(b.chat_id);
+    if(chat_id===null)throw new HttpError(400,'Enter the channel or group as @username (private chats need their numeric ID).');
+    try{const me=await call('getMe');const m=await call('getChatMember',{chat_id,user_id:me.id});if(!['administrator','creator'].includes(m.status))throw new HttpError(400,'Make the bot an admin in that channel or group first.')}
+    catch(e){if(e instanceof HttpError)throw e;throw new HttpError(400,"The bot can't access that channel or group. Add it as an admin, then try again.")}
+  }else if(verify==='timer'||verify==='screenshot'){
+    if(!link)throw new HttpError(400,'Add the link users should open for this task.');
+  }
+  if(verify==='timer'){
+    timer_seconds=Math.round(Number(b.timer_seconds));
+    if(!Number.isFinite(timer_seconds)||timer_seconds<3||timer_seconds>86400)throw new HttpError(400,'Countdown must be between 3 and 86400 seconds.');
+  }
+  // The phase is always computed from the link / verify type, never taken from the request.
+  return{title,description,reward,link,verify_type:verify,chat_id,timer_seconds,active,max_completions:max,category:categorizeTask({verify_type:verify,link}),task_type:verify==='referral'?'referral':'once'};
+}
+const TASK_COLS='title,description,reward,link,verify_type,chat_id,timer_seconds,active,max_completions,category,task_type';
+const taskArgs=t=>[t.title,t.description,t.reward,t.link,t.verify_type,t.chat_id,t.timer_seconds,t.active,t.max_completions,t.category,t.task_type];
 router.get('/tasks',wrap(async(req,res)=>{
-  const r=await query('SELECT t.*,(SELECT COUNT(*)::int FROM xf_users u WHERE t.id::text=ANY(u.tasks_completed)) claims FROM xf_tasks t ORDER BY t.id DESC');
+  const r=await query(`SELECT t.*,(SELECT COUNT(*)::int FROM xf_users u WHERE t.id::text=ANY(u.tasks_completed)) AS claims,
+    (SELECT COUNT(*)::int FROM xf_task_submissions s WHERE s.task_id=t.id AND s.status='pending' AND s.image IS NOT NULL) AS proofs
+    FROM xf_tasks t ORDER BY t.sort_order ASC,t.id ASC`);
   res.json({tasks:r.rows.map(t=>({...t,reward:Number(t.reward)}))});
 }));
 router.post('/tasks',wrap(async(req,res)=>{
-  const {id,title,description,reward,link,type,active}=req.body||{};const rw=Number(reward);
-  if(!clean(title,100)||!Number.isSafeInteger(rw)||rw<0)throw new HttpError(400,'Task title and a valid reward are required.');
-  const lk=clean(link,500);if(lk&&!/^https?:\/\//i.test(lk))throw new HttpError(400,'Task link must start with http:// or https://');
-  const args=[clean(title,100),clean(description,300),rw,lk,type==='referral'?'referral':'once',active!==false];
-  if(id){const r=await query('UPDATE xf_tasks SET title=$2,description=$3,reward=$4,link=$5,task_type=$6,active=$7 WHERE id=$1 RETURNING id',[id,...args]);if(!r.rowCount)throw new HttpError(404,'Task not found.')}
-  else await query('INSERT INTO xf_tasks(title,description,reward,link,task_type,active) VALUES($1,$2,$3,$4,$5,$6)',args);
-  await audit(req.user.id,id?'Task edited':'Task created',args[0]);res.json({ok:true});
+  const t=await validateTask(req.body||{});
+  const r=await query(`INSERT INTO xf_tasks(${TASK_COLS},sort_order) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE((SELECT MAX(sort_order)+1 FROM xf_tasks),1)) RETURNING id`,taskArgs(t));
+  await audit(req.user.id,'Task created',t.title);res.json({ok:true,id:r.rows[0].id});
+}));
+// reorder must be declared before the /:id routes
+router.post('/tasks/reorder',wrap(async(req,res)=>{
+  const ids=(Array.isArray(req.body?.ids)?req.body.ids:[]).map(x=>parseInt(x,10)).filter(Boolean);
+  if(!ids.length)throw new HttpError(400,'No task order was provided.');
+  await tx(async q=>{
+    const ex=(await q('SELECT id FROM xf_tasks ORDER BY sort_order ASC,id ASC')).rows.map(r=>Number(r.id));
+    const u=[...new Set(ids)],ordered=u.concat(ex.filter(x=>!u.includes(x)));
+    for(let i=0;i<ordered.length;i++)await q('UPDATE xf_tasks SET sort_order=$1 WHERE id=$2',[i+1,ordered[i]]);
+  });
+  res.json({ok:true});
+}));
+router.put('/tasks/:id',wrap(async(req,res)=>{
+  const id=parseInt(req.params.id,10);if(!id)throw new HttpError(404,'Task not found.');
+  const t=await validateTask(req.body||{});
+  const r=await query(`UPDATE xf_tasks SET title=$2,description=$3,reward=$4,link=$5,verify_type=$6,chat_id=$7,timer_seconds=$8,active=$9,max_completions=$10,category=$11,task_type=$12 WHERE id=$1 RETURNING id`,[id,...taskArgs(t)]);
+  if(!r.rowCount)throw new HttpError(404,'Task not found.');
+  await audit(req.user.id,'Task edited',t.title);res.json({ok:true});
 }));
 router.post('/tasks/:id/toggle',wrap(async(req,res)=>{
   const r=await query('UPDATE xf_tasks SET active=NOT active WHERE id=$1 RETURNING active,title',[req.params.id]);
@@ -144,6 +190,30 @@ router.post('/tasks/:id/toggle',wrap(async(req,res)=>{
 router.delete('/tasks/:id',wrap(async(req,res)=>{
   const r=await query('DELETE FROM xf_tasks WHERE id=$1 RETURNING title',[req.params.id]);
   if(r.rowCount)await audit(req.user.id,'Task deleted',r.rows[0].title);res.json({ok:true});
+}));
+
+// ---------- Screenshot proofs ----------
+router.get('/proofs',wrap(async(req,res)=>{
+  const st=['pending','approved','rejected'].includes(req.query.status)?req.query.status:'pending';
+  const [r,c]=await Promise.all([
+    query(`SELECT s.id,s.status,s.note,s.created_at,s.reviewed_at,s.user_id,u.first_name,u.username,t.title AS task_title,t.reward
+      FROM xf_task_submissions s JOIN xf_users u ON u.id=s.user_id JOIN xf_tasks t ON t.id=s.task_id
+      WHERE s.status=$1 AND s.image IS NOT NULL ORDER BY s.id ${st==='pending'?'ASC':'DESC'} LIMIT 100`,[st]),
+    query("SELECT status,COUNT(*)::int AS n FROM xf_task_submissions WHERE image IS NOT NULL GROUP BY status")]);
+  const counts={pending:0,approved:0,rejected:0};c.rows.forEach(x=>counts[x.status]=x.n);
+  res.json({proofs:r.rows.map(p=>({...p,reward:Number(p.reward)})),counts});
+}));
+router.get('/proofs/:id/image',wrap(async(req,res)=>{
+  const r=await query('SELECT image,mime FROM xf_task_submissions WHERE id=$1 AND image IS NOT NULL',[parseInt(req.params.id,10)||0]);
+  if(!r.rowCount)throw new HttpError(404,'Screenshot not found.');
+  res.json({image:`data:${r.rows[0].mime||'image/jpeg'};base64,${r.rows[0].image.toString('base64')}`});
+}));
+router.post('/proofs/:id/review',wrap(async(req,res)=>{
+  const action=req.body.action,note=clean(req.body.note,250),id=parseInt(req.params.id,10);
+  if(!id||!['approve','reject'].includes(action))throw new HttpError(400,'Invalid action.');
+  await taskSvc.reviewScreenshot(id,req.user.id,action,note);
+  await audit(req.user.id,action==='approve'?'Screenshot approved':'Screenshot rejected','#'+id+(note?' ('+note+')':''));
+  res.json({ok:true});
 }));
 
 // ---------- Withdrawals ----------

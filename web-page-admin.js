@@ -4,13 +4,14 @@ import overview from './web-page-admin-overview.js';
 import payouts from './web-page-admin-payouts.js';
 import users from './web-page-admin-users.js';
 import tasks from './web-page-admin-tasks.js';
+import proofs from './web-page-admin-proofs.js';
 import codes from './web-page-admin-codes.js';
 import channels from './web-page-admin-channels.js';
 import broadcast from './web-page-admin-broadcast.js';
 import settings from './web-page-admin-settings.js';
 import admins from './web-page-admin-admins.js';
 import activity from './web-page-admin-activity.js';
-const TABS=[['overview','Overview',overview],['payouts','Withdrawals',payouts],['users','Users',users],['tasks','Tasks',tasks],['codes','Gift codes',codes],['channels','Channels',channels],['broadcast','Broadcast',broadcast],['settings','Settings',settings],['admins','Admins',admins],['activity','Activity',activity]];
+const TABS=[['overview','Overview',overview],['payouts','Withdrawals',payouts],['users','Users',users],['tasks','Tasks',tasks],['proofs','Proofs',proofs],['codes','Gift codes',codes],['channels','Channels',channels],['broadcast','Broadcast',broadcast],['settings','Settings',settings],['admins','Admins',admins],['activity','Activity',activity]];
 let last='overview',built=false;
 export function openAdmin(){
   const root=document.getElementById('adminRoot');

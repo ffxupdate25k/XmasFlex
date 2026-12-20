@@ -24,7 +24,7 @@ This project follows the same flat-file `srv-*` / `web-*` layout as the sample Z
 4. Build command: `npm install`
 5. Start command: `npm start`
 6. In BotFather, configure the Mini App domain to match `PUBLIC_URL` if required by Telegram.
-7. Invite links are `https://t.me/<bot>?startapp=ref_<inviter Telegram ID>`. **This needs a Main Mini App**: BotFather → your bot → Bot Settings → Configure Mini App → Enable Mini App → set the URL to `PUBLIC_URL`. (`t.me/<bot>?start=<ID>` links also still work.)
+7. Invite links are `https://t.me/<bot>?start=<inviter Telegram ID>` (no Main Mini App needed). `?startapp=ref_ID` links still work if you have a Main Mini App.
 
 The server creates the PostgreSQL tables automatically on first start. Do not share your bot token or database URL.
 
@@ -59,7 +59,7 @@ New files: `srv-task-rules.js`, `srv-tasks.js`, `srv-route-proof.js`, `web-tasks
 
 
 ## Referral rewards (Admin → Settings → Referral reward)
-The invite link is `https://t.me/<bot>?startapp=ref_<telegram id>`. The inviter is saved as a *pending* referral the moment the friend opens the Mini App (the referrer sees them as "Waiting"), but **nothing is paid until the friend has joined every required channel and reached the dashboard** (the server re-checks channel membership itself).
+The invite link is `https://t.me/<bot>?start=<telegram id>`. The inviter is saved as a *pending* referral the moment the friend taps Start in the bot (the referrer sees them as "Waiting"), but **nothing is paid until the friend has joined every required channel and reached the dashboard** (the server re-checks channel membership itself).
 - **One step**: the full reward (*Reward*) drops once, at that moment.
 - **Two steps**: *Step 1* drops at that moment; *Step 2* drops when the friend has completed *N* tasks (you choose N). Any completed task counts.
 - Switching the mode later only affects rewards not yet paid. Users referred before this update count as already paid.
@@ -68,6 +68,3 @@ The invite link is `https://t.me/<bot>?startapp=ref_<telegram id>`. The inviter 
 
 ## Telegram alerts (Profile → Telegram alerts)
 Telegram only lets a bot message people who pressed *Start*. Turning alerts on for a user who hasn't started the bot shows a "Start the bot first" prompt that opens `t.me/<bot>?start=notify`; as soon as the bot receives that, alerts switch on. Alerts cover referral rewards, screenshot approvals and withdrawal decisions. With alerts off (or the bot blocked) everything else in the app works exactly the same; the bot just stays quiet. Admin broadcasts and direct admin messages are sent regardless.
-
-## Permission to message
-On open, the Mini App asks Telegram for permission for the bot to message the user. When they accept, the bot automatically sends the welcome message and alerts are switched on. If they decline, nothing breaks and they aren't asked again for a week.

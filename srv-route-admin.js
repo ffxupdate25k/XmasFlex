@@ -4,7 +4,7 @@ const cfg=require('./srv-config');const {query,tx,setting,setSetting,audit}=requ
 const {call}=require('./srv-telegram');const broadcast=require('./srv-broadcast');
 const taskSvc=require('./srv-tasks');const {categorizeTask,normalizeChat,normalizeLink}=require('./srv-task-rules');
 const wrap=fn=>(req,res,next)=>fn(req,res).catch(next);
-const {notifyUser}=require('./srv-notify'); // honours the user's alerts switch
+const {notifyUser}=require('./srv-notify');const {message}=require('./srv-messages'); // honours the user's alerts switch
 const isId=v=>/^\d{1,15}$/.test(String(v));
 const clean=(v,n)=>String(v??'').trim().slice(0,n);
 
@@ -30,17 +30,18 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids'];
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message'];
 router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);const defaults={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4'};o.geodnatech_network_ids={...defaults,...(o.geodnatech_network_ids||{})};o.geodnatech_token_set=!!(await setting('geodnatech_api_token',''));o.geodnatech_api_token='';res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
   if(b.referral_mode!==undefined){if(!['one','two'].includes(b.referral_mode))throw new HttpError(400,'Referral reward must be one step or two steps.');await setSetting('referral_mode',b.referral_mode)}
   if(b.referral_tasks_required!==undefined){const v=Number(b.referral_tasks_required);if(!Number.isSafeInteger(v)||v<1)throw new HttpError(400,'Required tasks must be 1 or more.');await setSetting('referral_tasks_required',v)}
-  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_tasks','withdrawal_fee_percent'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0||(k==='withdrawal_fee_percent'&&v>100))throw new HttpError(400,k==='withdrawal_fee_percent'?'Withdrawal fee must be between 0 and 100%.':'Numeric settings must be zero or higher.');await setSetting(k,v)}
+  for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_fee_percent'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0||(k==='withdrawal_fee_percent'&&v>100))throw new HttpError(400,k==='withdrawal_fee_percent'?'Withdrawal fee must be between 0 and 100%.':'Numeric settings must be zero or higher.');await setSetting(k,v)}
   for(const k of ['withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
   if(b.geodnatech_api_token!==undefined){const token=clean(b.geodnatech_api_token,300);if(token)await setSetting('geodnatech_api_token',token)}
   if(b.geodnatech_network_ids!==undefined){const ids=b.geodnatech_network_ids||{};const out={};for(const n of ['MTN','Airtel','Glo','9mobile']){const v=String(ids[n]??'').trim();if(v&&!/^\d{1,10}$/.test(v))throw new HttpError(400,'Network IDs must be numeric.');out[n]=v}await setSetting('geodnatech_network_ids',out)}
   if(b.welcome_text!==undefined)await setSetting('welcome_text',clean(b.welcome_text,500));
+  for(const k of ['start_message','referral_message','withdrawal_message','task_approved_message'])if(b[k]!==undefined)await setSetting(k,String(b[k]).slice(0,1500));
   if(b.app_name!==undefined)await setSetting('app_name',clean(b.app_name,60)||'Xmas Flex');
   await audit(req.user.id,'Settings updated',Object.keys(b).join(', '));
   res.json({ok:true});
@@ -240,7 +241,9 @@ const geoRequest=async(path,method='GET',body)=>{
 };
 router.get('/geodnatech/balance',wrap(async(req,res)=>{
   const data=await geoRequest('user');
-  res.json({ok:true,account:data});
+  const findBalance=(o)=>{if(!o||typeof o!=='object')return null;for(const [k,v] of Object.entries(o)){if(/^(balance|wallet_balance|account_balance)$/i.test(k)&&['string','number'].includes(typeof v)&&Number.isFinite(Number(v)))return Number(v);if(v&&typeof v==='object'){const n=findBalance(v);if(n!==null)return n}}return null};
+  const balance=findBalance(data);if(balance===null)throw new HttpError(502,'Geodnatech response did not contain a recognizable balance field.');
+  res.json({ok:true,balance,currency:String(data.currency||data.data?.currency||'NGN')});
 }));
 
 // ---------- Withdrawals ----------
@@ -285,12 +288,48 @@ router.post('/withdrawals/:id/review',wrap(async(req,res)=>{
     await query("UPDATE xf_withdrawals SET status='approved',admin_note=$2,reviewed_at=NOW(),fee_percent=$3,fee_amount=$4,payout_amount=$5 WHERE id=$1 AND status='processing'",[w.id,note,feePercent,feeAmount,payoutAmount]);
     await query("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal approved',$2,0)",[w.user_id,note||'Your airtime request was sent to Geodnatech.']);
     await audit(req.user.id,'Withdrawal approved',`#${w.id} ₦${w.amount}; net ₦${payoutAmount}; ${w.network} ${w.phone}`);
-    notifyUser(w.user_id,`✅ Your ₦${Number(w.amount).toLocaleString()} ${w.network} airtime request was sent. Net airtime: ₦${payoutAmount.toLocaleString()} after ${feePercent}% fee.${note?'\n\n'+note:''}`);
+    const msg=await message('withdrawal_message',{amount:'₦'+Number(w.amount).toLocaleString('en-NG'),network:w.network,phone:w.phone,net:'₦'+payoutAmount.toLocaleString('en-NG'),fee:feePercent});notifyUser(w.user_id,msg.text,msg.entities?.length?{entities:msg.entities}:{});
     res.json({ok:true,payoutAmount,feeAmount});
   }catch(e){
     await query("UPDATE xf_withdrawals SET status='pending' WHERE id=$1 AND status='processing'",[w.id]);
     throw e instanceof HttpError?e:new HttpError(502,'Geodnatech payout failed: '+clean(e.message,250)+' The request remains pending.');
   }
+}));
+
+// ---------- XmasFlex Bonanza ----------
+async function contestBoard(startedAt){
+  const r=await query(`SELECT u.id,u.first_name,u.username,COUNT(a.id)::int AS points
+    FROM xf_activity a JOIN xf_users u ON u.id=a.user_id
+    WHERE a.title='Task reward' AND a.created_at >= $1
+    GROUP BY u.id,u.first_name,u.username ORDER BY points DESC,MIN(a.created_at) ASC LIMIT 10`,[startedAt]);
+  return r.rows.map((x,i)=>({rank:i+1,userId:String(x.id),name:x.first_name||(x.username?'@'+x.username:'Player'),points:Number(x.points)}));
+}
+router.get('/contest',wrap(async(req,res)=>{
+  const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null),endedAt=await setting('contest_ended_at',null);
+  const board=startedAt?await contestBoard(startedAt):[];
+  res.json({active,startedAt,endedAt,board,prizes:[5000,3000,1000,200,200,200,200,200,200,200]});
+}));
+router.post('/contest/start',wrap(async(req,res)=>{
+  const active=await setting('contest_active',false);if(active)throw new HttpError(409,'The Bonanza contest is already running.');
+  const startedAt=new Date().toISOString();
+  await setSetting('contest_started_at',startedAt);await setSetting('contest_ended_at',null);await setSetting('contest_active',true);
+  await audit(req.user.id,'Bonanza contest started',startedAt);res.json({ok:true,startedAt});
+}));
+router.post('/contest/end',wrap(async(req,res)=>{
+  const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null);
+  if(!active||!startedAt)throw new HttpError(409,'There is no active contest to end.');
+  const lock=await query("UPDATE xf_settings SET value='false'::jsonb WHERE key='contest_active' AND value='true'::jsonb RETURNING key");if(!lock.rowCount)throw new HttpError(409,'The contest has already been ended by another admin.');
+  const board=await contestBoard(startedAt),prizes=[5000,3000,1000,200,200,200,200,200,200,200];
+  await tx(async q=>{
+    for(let i=0;i<Math.min(board.length,prizes.length);i++){
+      const w=board[i],amount=prizes[i];
+      await q('UPDATE xf_users SET balance=balance+$2,total_earned=total_earned+$2 WHERE id=$1',[w.userId,amount]);
+      await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Bonanza prize',$2,$3)",[w.userId,'XmasFlex Bonanza — position '+(i+1),amount]);
+    }
+  });
+  const endedAt=new Date().toISOString();await setSetting('contest_ended_at',endedAt);
+  await audit(req.user.id,'Bonanza contest ended','Paid '+Math.min(board.length,10)+' winners');
+  res.json({ok:true,board:board.slice(0,10).map((x,i)=>({...x,prize:prizes[i]})),endedAt});
 }));
 
 // ---------- Gift / promo codes ----------

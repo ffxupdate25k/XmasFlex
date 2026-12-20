@@ -9,7 +9,7 @@
 // xf_users.ref_stage tracks how far each invited user is: 0 = nothing paid yet, 1 = step 1 paid, 2 = finished.
 // xf_users.referrals counts QUALIFIED invites (stage 1 or 2), so the "invite a friend" task can't be gamed.
 const { tx } = require('./srv-db');
-const { notifyUser } = require('./srv-notify');
+const { notifyUser } = require('./srv-notify');const {message}=require('./srv-messages');
 
 const naira = (n) => '₦' + Number(n || 0).toLocaleString('en-NG');
 const whole = (v) => Math.max(0, Math.floor(Number(v) || 0));
@@ -59,7 +59,7 @@ async function onEnter(userId) {
     await q('UPDATE xf_users SET ref_stage=$2 WHERE id=$1', [userId, one ? 2 : 1]);
     const money = amount > 0 ? ` ${naira(amount)} was added to your balance.` : '';
     const more = !one && cfg.step2 > 0 ? ` You'll get ${naira(cfg.step2)} more when they complete ${cfg.tasksRequired} tasks.` : '';
-    return { referrerId: String(u.referred_by), text: `🎉 ${who(u)} joined with your link.${money}${more}` };
+    const msg=await message('referral_message',{friend:who(u),reward:naira(amount),more});return { referrerId: String(u.referred_by), text: msg.text, entities:msg.entities };
   });
   announce(event);
   return !!event;
@@ -74,6 +74,6 @@ async function afterTask(q, userId) {
   return stage2(q, r.rows[0], cfg);
 }
 
-function announce(event) { if (event) notifyUser(event.referrerId, event.text); }
+function announce(event) { if (event) notifyUser(event.referrerId, event.text, event.entities?.length?{entities:event.entities}:{}); }
 
 module.exports = { getConfig, onEnter, afterTask, announce };

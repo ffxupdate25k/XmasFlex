@@ -9,7 +9,7 @@ const cfg = require('./srv-config');
 const { query, tx } = require('./srv-db');
 const { HttpError } = require('./srv-errors');
 const { call } = require('./srv-telegram');
-const { notifyUser } = require('./srv-notify');
+const { notifyUser } = require('./srv-notify');const {message}=require('./srv-messages');
 const referral = require('./srv-referral');
 
 const notify = (id, text) => call('sendMessage', { chat_id: id, text }).catch(() => {}); // admins only
@@ -135,7 +135,7 @@ async function reviewScreenshot(id, adminId, action, note) {
   }).catch(async (e) => { if (e.limitReached && info.taskId) await query('DELETE FROM xf_tasks WHERE id=$1', [info.taskId]).catch(() => {}); throw e; });
   if (info.exhausted) await query('DELETE FROM xf_tasks WHERE id=$1', [info.taskId]).catch(() => {});
   if (action === 'reject') alertUser(info.userId, `❌ Your screenshot for “${info.title}” was rejected.${note ? '\n\nReason: ' + note : ''}\n\nYou can upload a new screenshot from the Earn page.`);
-  else alertUser(info.userId, `✅ Your screenshot for “${info.title}” was approved. ${naira(info.reward)} was added to your balance.`);
+  else { const msg=await message('task_approved_message',{task:info.title,reward:naira(info.reward)}); alertUser(info.userId,msg.text,msg.entities?.length?{entities:msg.entities}:{}); }
   return out;
 }
 

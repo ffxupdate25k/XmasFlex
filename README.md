@@ -68,3 +68,12 @@ The invite link is `https://t.me/<bot>?start=<telegram id>`. The inviter is save
 
 ## Telegram alerts (Profile → Telegram alerts)
 Telegram only lets a bot message people who pressed *Start*. Turning alerts on for a user who hasn't started the bot shows a "Start the bot first" prompt that opens `t.me/<bot>?start=notify`; as soon as the bot receives that, alerts switch on. Alerts cover referral rewards, screenshot approvals and withdrawal decisions. With alerts off (or the bot blocked) everything else in the app works exactly the same; the bot just stays quiet. Admin broadcasts and direct admin messages are sent regardless.
+
+
+## Latest XmasFlex Bonanza update
+- The wallet history now opens a bank-style transaction receipt with status, reference, beneficiary network and phone, requested amount, fee, final airtime and date.
+- Admin → Settings supports a configurable minimum withdrawal and an open/close withdrawals switch. The server validates the minimum, not just the interface.
+- Geodnatech account balance lookup shows only the parsed account balance, never the raw account response.
+- Admin → Settings includes editable Telegram message templates for bot `/start`, referral rewards, successful withdrawals and screenshot-task approvals. The generator button inserts starter copy. Premium custom emoji markup is supported as `<emoji id="CUSTOM_EMOJI_ID">🎄</emoji>`; replace the ID with a Telegram custom emoji ID.
+- Users can switch between light and dark appearance from Profile or the header.
+- XmasFlex Bonanza is available in the bottom navigation. Admin → Bonanza starts and ends the contest. Task completions after the start time count on the leaderboard. Ending pays the top ten: ₦5,000, ₦3,000, ₦1,000, then seven ₦200 prizes (₦10,400 total).

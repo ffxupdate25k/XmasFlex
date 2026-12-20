@@ -4,7 +4,7 @@
 //   /start <id>            invite link t.me/<bot>?start=<inviter id> (also /start ref_<id>): saves the inviter right away as a PENDING
 //                          referral; it is paid when the friend opens the Mini App and joins the required channels
 //   my_chat_member         the user blocked / unblocked the bot
-const express=require('express'),router=express.Router();const cfg=require('./srv-config');const {call}=require('./srv-telegram');const {query}=require('./srv-db');
+const express=require('express'),router=express.Router();const cfg=require('./srv-config');const {call}=require('./srv-telegram');const {query}=require('./srv-db');const {message}=require('./srv-messages');
 
 async function onStart(m){
   const from=m.from||{},id=String(from.id||m.chat.id),payload=(m.text.split(/\s+/)[1]||'').trim();
@@ -15,8 +15,8 @@ async function onStart(m){
     pending_ref=CASE WHEN $5::bigint IS NOT NULL AND xf_users.entered_at IS NULL AND xf_users.referred_by IS NULL THEN $5::bigint ELSE xf_users.pending_ref END`,
     [id,from.first_name||'',from.last_name||'',from.username||'',ref,notify]);
   const keyboard=cfg.PUBLIC_URL?{inline_keyboard:[[{text:'Open Xmas Flex',web_app:{url:cfg.PUBLIC_URL}}]]}:undefined;
-  const text=notify?'🔔 Notifications are on! You will get alerts here for referral rewards, task approvals and payouts.\n\nYou can switch them off any time in Profile → Telegram alerts.':'🎄 Welcome to Xmas Flex! Earn airtime by completing tasks and inviting friends.';
-  await call('sendMessage',{chat_id:m.chat.id,text,reply_markup:keyboard});
+  const msg=notify?{text:'🔔 Notifications are on! You will get alerts here for referral rewards, task approvals and payouts.\n\nYou can switch them off any time in Profile → Telegram alerts.'}:await message('start_message');
+  await call('sendMessage',{chat_id:m.chat.id,...msg,reply_markup:keyboard});
 }
 
 router.post('/webhook',express.json(),async(req,res)=>{try{

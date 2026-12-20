@@ -1,15 +1,15 @@
 const express=require('express'),router=express.Router();const {query,tx,setting}=require('./srv-db');const {HttpError}=require('./srv-errors');
 const cfg=require('./srv-config');const {call}=require('./srv-telegram');function refLink(id){return cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=${id}`:''}
-const NETWORKS=['MTN','Airtel','Glo','9mobile'],AMOUNTS=[300,500,1000,2000,5000];
+const NETWORKS=['MTN','Airtel','Glo','9mobile'];
 const referral=require('./srv-referral');
 const botLink=()=>cfg.BOT_USERNAME?`https://t.me/${cfg.BOT_USERNAME}?start=notify`:'';
 const notifState=u=>({enabled:!!(u.notify_on&&u.bot_started),botStarted:!!u.bot_started,botLink:botLink()});
 router.get('/me',async(req,res,next)=>{try{
   const u=req.user;
-  const [acts,ws,bonus,welcome,channels,appName,rc,inv,invited,wsum,earned,inviter]=await Promise.all([
+  const [acts,ws,bonus,welcome,channels,appName,minimumWithdrawal,withdrawalsEnabled,rc,inv,invited,wsum,earned,inviter]=await Promise.all([
     query('SELECT title,description,amount,created_at FROM xf_activity WHERE user_id=$1 ORDER BY id DESC LIMIT 20',[u.id]),
-    query('SELECT id,network,phone,amount,status,admin_note,created_at FROM xf_withdrawals WHERE user_id=$1 ORDER BY id DESC LIMIT 20',[u.id]),
-    setting('referral_bonus',50),setting('welcome_text',''),setting('required_channels',[]),setting('app_name','Xmas Flex'),
+    query('SELECT id,network,phone,amount,status,admin_note,fee_percent,fee_amount,payout_amount,created_at FROM xf_withdrawals WHERE user_id=$1 ORDER BY id DESC LIMIT 20',[u.id]),
+    setting('referral_bonus',50),setting('welcome_text',''),setting('required_channels',[]),setting('app_name','Xmas Flex'),setting('minimum_withdrawal',300),setting('withdrawals_enabled',true),
     referral.getConfig(query),
     query('SELECT first_name,username,ref_stage,created_at,cardinality(tasks_completed)::int AS done FROM xf_users WHERE referred_by=$1 ORDER BY created_at DESC LIMIT 30',[u.id]),
     query('SELECT COUNT(*)::int n FROM xf_users WHERE referred_by=$1',[u.id]),
@@ -20,13 +20,13 @@ router.get('/me',async(req,res,next)=>{try{
   const wt=s=>Number((wsum.rows.find(x=>x.status===s)||{}).total||0);
   res.json({
     user:{id:String(u.id),firstName:u.first_name,lastName:u.last_name,username:u.username,balance:Number(u.balance),totalEarned:Number(u.total_earned),referrals:u.referrals,invited:invited.rows[0].n,referralEarned:Number(earned.rows[0].total),tasksCompleted:u.tasks_completed.length,referralLink:refLink(u.id),referralCode:String(u.id).slice(-8).toUpperCase(),joinedAt:u.created_at,invitedBy:inviter.rows[0]?(inviter.rows[0].first_name||(inviter.rows[0].username?'@'+inviter.rows[0].username:'A friend')):''},
-    settings:{referralBonus:bonus,welcome,requiredChannels:channels,appName,referral:rc},
+    settings:{referralBonus:bonus,welcome,requiredChannels:channels,appName,referral:rc,minimumWithdrawal:Number(minimumWithdrawal||300),withdrawalsEnabled:!!withdrawalsEnabled},
     stats:{pending:wt('pending'),redeemed:wt('approved')},
     notifications:notifState(u),
     referralsList:inv.rows.map(r=>({name:r.first_name||(r.username?'@'+r.username:'Friend'),stage:Number(r.ref_stage),done:r.done,at:r.created_at})),
     activities:acts.rows,withdrawals:ws.rows,isAdmin:req.isAdmin});
 }catch(e){next(e)}});
-router.post('/withdraw',async(req,res,next)=>{try{const {network,amount,phone}=req.body;const n=Number(amount),p=String(phone||'').replace(/\D/g,'');if(!NETWORKS.includes(network))throw new HttpError(400,'Choose a valid network.');if(!AMOUNTS.includes(n))throw new HttpError(400,'Choose a valid amount.');if(!/^0\d{10}$/.test(p))throw new HttpError(400,'Enter a valid 11-digit Nigerian phone number.');if(!(await setting('withdrawals_enabled',true)))throw new HttpError(403,'Withdrawals are temporarily disabled.');if(Number(req.user.balance)<n)throw new HttpError(400,'Insufficient balance.');const min=Number(await setting('minimum_tasks',0));if(req.user.tasks_completed.length<min)throw new HttpError(400,`Complete ${min} tasks before withdrawing.`);const limit=Number(await setting('daily_withdrawal_limit',5000));const daily=await query("SELECT COALESCE(SUM(amount),0)::bigint total FROM xf_withdrawals WHERE user_id=$1 AND created_at::date=CURRENT_DATE AND status<>'rejected'",[req.user.id]);if(Number(daily.rows[0].total)+n>limit)throw new HttpError(400,'Daily withdrawal limit reached.');const w=await tx(async q=>{const up=await q('UPDATE xf_users SET balance=balance-$2 WHERE id=$1 AND balance>=$2',[req.user.id,n]);if(!up.rowCount)throw new HttpError(400,'Insufficient balance.');const ins=await q('INSERT INTO xf_withdrawals(user_id,network,phone,amount) VALUES($1,$2,$3,$4) RETURNING *',[req.user.id,network,p,n]);await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal requested',$2,$3)",[req.user.id,`${network} · ${p}`,-n]);return ins;});res.json({ok:true,withdrawal:w.rows[0]});}catch(e){next(e)}});
+router.post('/withdraw',async(req,res,next)=>{try{const {network,amount,phone}=req.body;const n=Number(amount),p=String(phone||'').replace(/\D/g,'');if(!NETWORKS.includes(network))throw new HttpError(400,'Choose a valid network.');const minimumWithdrawal=Number(await setting('minimum_withdrawal',300));if(!Number.isSafeInteger(n)||n<minimumWithdrawal)throw new HttpError(400,`Minimum withdrawal is ₦${minimumWithdrawal.toLocaleString('en-NG')}.`);if(!/^0\d{10}$/.test(p))throw new HttpError(400,'Enter a valid 11-digit Nigerian phone number.');if(!(await setting('withdrawals_enabled',true)))throw new HttpError(403,'Withdrawals are temporarily disabled.');if(Number(req.user.balance)<n)throw new HttpError(400,'Insufficient balance.');const min=Number(await setting('minimum_tasks',0));if(req.user.tasks_completed.length<min)throw new HttpError(400,`Complete ${min} tasks before withdrawing.`);const limit=Number(await setting('daily_withdrawal_limit',5000));const daily=await query("SELECT COALESCE(SUM(amount),0)::bigint total FROM xf_withdrawals WHERE user_id=$1 AND created_at::date=CURRENT_DATE AND status<>'rejected'",[req.user.id]);if(Number(daily.rows[0].total)+n>limit)throw new HttpError(400,'Daily withdrawal limit reached.');const w=await tx(async q=>{const up=await q('UPDATE xf_users SET balance=balance-$2 WHERE id=$1 AND balance>=$2',[req.user.id,n]);if(!up.rowCount)throw new HttpError(400,'Insufficient balance.');const ins=await q('INSERT INTO xf_withdrawals(user_id,network,phone,amount) VALUES($1,$2,$3,$4) RETURNING *',[req.user.id,network,p,n]);await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal requested',$2,$3)",[req.user.id,`${network} · ${p}`,-n]);return ins;});res.json({ok:true,withdrawal:w.rows[0]});}catch(e){next(e)}});
 router.post('/gift/claim',async(req,res,next)=>{try{const code=String(req.body.code||'').trim().toUpperCase();const g=await query('SELECT * FROM xf_gift_codes WHERE code=$1 AND active=true AND uses_left>0',[code]);if(!g.rowCount)throw new HttpError(400,'Gift code invalid or expired.');try{await tx(async q=>{const dec=await q('UPDATE xf_gift_codes SET uses_left=uses_left-1 WHERE code=$1 AND active=true AND uses_left>0',[code]);if(!dec.rowCount)throw new HttpError(400,'Gift code invalid or expired.');await q('INSERT INTO xf_gift_claims(code,user_id) VALUES($1,$2)',[code,req.user.id]);await q('UPDATE xf_users SET balance=balance+$2,total_earned=total_earned+$2 WHERE id=$1',[req.user.id,g.rows[0].reward]);await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Gift code reward',$2,$3)",[req.user.id,code,g.rows[0].reward]);})}catch(e){if(e.code==='23505')throw new HttpError(400,'You already used this gift code.');throw e}res.json({ok:true,reward:Number(g.rows[0].reward)});}catch(e){next(e)}});
 // ---------- Dashboard entry: required-channel check + referral reward ----------
 // Checks the required channels on the server. When the user is in all of them (or none are required) they have
@@ -52,6 +52,16 @@ const enter=async(req,res,next)=>{try{
 router.post('/enter',enter);
 router.post('/verify-channels',enter);
 
+// Public Bonanza leaderboard: progress is counted only after the admin starts the contest.
+router.get('/contest',async(req,res,next)=>{try{
+  const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null),endedAt=await setting('contest_ended_at',null);
+  let board=[];
+  if(startedAt){const r=await query(`SELECT u.id,u.first_name,u.username,COUNT(a.id)::int AS points
+    FROM xf_activity a JOIN xf_users u ON u.id=a.user_id WHERE a.title='Task reward' AND a.created_at >= $1
+    GROUP BY u.id,u.first_name,u.username ORDER BY points DESC,MIN(a.created_at) ASC LIMIT 10`,[startedAt]);
+    board=r.rows.map((x,i)=>({rank:i+1,name:x.first_name||(x.username?'@'+x.username:'Player'),points:Number(x.points),you:String(x.id)===String(req.user.id)}));}
+  res.json({active,startedAt,endedAt,board,prizes:[5000,3000,1000,200,200,200,200,200,200,200]});
+}catch(e){next(e)}});
 // ---------- Telegram alerts switch ----------
 // Turning ON needs the bot to have been started (Telegram only lets a bot message people who pressed Start).
 // If it hasn't, we answer needBot and the app sends the user to the bot; /start notify then switches alerts on.

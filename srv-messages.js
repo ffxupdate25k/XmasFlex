@@ -1,0 +1,26 @@
+const {setting}=require('./srv-db');
+const defaults={
+ start_message:'🎄 Welcome to Xmas Flex! Earn airtime by completing tasks and inviting friends.',
+ referral_message:'🎉 {friend} joined with your link. {reward} was added to your balance.',
+ withdrawal_message:'✅ Your {amount} {network} airtime request was sent to {phone}. Net airtime: {net} after {fee}% fee.',
+ task_approved_message:'✅ Your task “{task}” was approved. {reward} was added to your balance.'
+};
+async function message(key,vars={},fallback){
+ let text=String(await setting(key,defaults[key]||fallback||''));
+ if(!text)text=defaults[key]||fallback||'';
+ for(const [k,v] of Object.entries(vars))text=text.replaceAll('{'+k+'}',String(v??''));
+ const entities=[];
+ // Custom emoji syntax: <emoji id="TELEGRAM_CUSTOM_EMOJI_ID">fallback</emoji>
+ const re=/<emoji\s+id=["'](\d+)["']>([\s\S]*?)<\/emoji>/g;
+ let plain='',last=0,m;
+ while((m=re.exec(text))){
+   plain+=text.slice(last,m.index);
+   const offset=plain.length;
+   plain+=m[2];
+   entities.push({type:'custom_emoji',offset,length:m[2].length,custom_emoji_id:m[1]});
+   last=re.lastIndex;
+ }
+ plain+=text.slice(last);
+ return {text:plain,entities};
+}
+module.exports={message};

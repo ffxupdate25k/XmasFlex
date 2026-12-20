@@ -2,14 +2,16 @@ import {api,money,esc,toast} from './web-api.js';
 import {openAdmin} from './web-page-admin.js';
 import {createTasks} from './web-tasks.js';
 const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor?.('#f8f7fc');}
-let state={user:null,selectedNetwork:'MTN',selectedAmount:300,tasks:[],admin:false,channels:[],gated:false,notif:{enabled:false,botStarted:false,botLink:''},referral:null};
+let state={user:null,withdrawalsEnabled:true,selectedNetwork:'MTN',selectedAmount:300,tasks:[],admin:false,channels:[],gated:false,notif:{enabled:false,botStarted:false,botLink:''},referral:null};
 const $=id=>document.getElementById(id);
+function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('xf-theme',theme)}catch{}const dark=theme==='dark';$('themeHint').textContent=dark?'Dark mode enabled':'Light mode enabled';$('themeSw').classList.toggle('on',dark);$('themeRow').setAttribute('aria-checked',dark?'true':'false')}
+function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
 
 /* ---------- navigation ---------- */
 function nav(page){
   if(state.gated&&page!=='channels')return;                 // must join the required channels first
   if(page==='admin'&&!state.admin)return;
-  if(page==='admin'&&state.admin)openAdmin();
+  if(page==='admin'&&state.admin)openAdmin();if(page==='bonanza')loadBonanza();
   document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===page));
   document.querySelectorAll('[data-go]').forEach(x=>x.classList.toggle('active',x.dataset.go===page));
 }
@@ -17,7 +19,7 @@ function setGated(on){state.gated=on;$('bottomNav').hidden=on}
 
 /* ---------- renderers ---------- */
 function activity(items){return items.length?items.slice(0,3).map(a=>{const d=a.created_at?new Date(a.created_at):null;const when=d&&!Number.isNaN(d.getTime())?d.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';const title=String(a.title||'Reward');const symbol=/withdraw/i.test(title)?'↗':/referral/i.test(title)?'♧':/task/i.test(title)?'✦':/gift/i.test(title)?'♔':'☎';return `<div class="item activity-item"><div class="itemicon">${symbol}</div><div class="grow"><b>${esc(title)}${a.description&&/reward/i.test(title)?` (${esc(a.description)})`:''}</b><div class="muted">${esc(when)}</div></div><b class="reward">${Number(a.amount)>=0?'+':''}${money(a.amount)}</b></div>`}).join(''):'<div class="empty">No recent activity yet.</div>'}
-function withdrawals(items){return items.length?items.map(w=>`<div class="item"><div class="grow"><b>${esc(w.network)} · ${money(w.amount)}</b><div class="muted">${esc(w.phone)} · ${new Date(w.created_at).toLocaleDateString()}</div></div><span class="pill">${esc(w.status)}</span></div>`).join(''):'<div class="empty">No withdrawal requests yet.</div>'}
+function withdrawals(items){return items.length?items.map(w=>{const dt=new Date(w.created_at);const status=String(w.status||'pending');const label=status==='approved'?'Transaction Successful':status==='rejected'?'Transaction Rejected':status==='processing'?'Transaction Processing':'Withdrawal Pending';return `<details class="receipt"><summary><span class="receipt-mark">${status==='approved'?'✓':status==='rejected'?'×':'◷'}</span><span class="grow"><b>${esc(label)}</b><small>${esc(w.network)} · ${esc(w.phone)} · ${dt.toLocaleString()}</small></span><strong>${money(w.amount)}</strong></summary><div class="receipt-success"><b>${esc(label)}</b><p>${status==='approved'?`${money(w.amount)} withdrawal was processed for ${esc(w.phone)}.`:status==='rejected'?'Your request was declined and the amount was refunded.':'Your request has been received and is awaiting admin review.'}</p></div><div class="receipt-details"><div><span>Transaction reference</span><b>XF-${String(w.id).padStart(8,'0')}</b></div><div><span>Beneficiary network</span><b>${esc(w.network)}</b></div><div><span>Beneficiary phone</span><b>${esc(w.phone)}</b></div><div><span>Requested amount</span><b>${money(w.amount)}</b></div><div><span>Processing fee (${Number(w.fee_percent||0)}%)</span><b>${status==='approved'?money(w.fee_amount||0):'Pending approval'}</b></div><div><span>Final airtime sent</span><b>${status==='approved'?money(w.payout_amount||0):'Pending approval'}</b></div><div><span>Transaction date</span><b>${dt.toLocaleString()}</b></div><div><span>Status</span><b class="receipt-status ${esc(status)}">${esc(status.toUpperCase())}</b></div>${w.admin_note?`<div><span>Admin note</span><b>${esc(w.admin_note)}</b></div>`:''}</div></details>`}).join(''):'<div class="empty">No withdrawal requests yet.</div>'}
 
 // Explains the reward the admin configured (one step or two steps).
 function referralTexts(r,bonus){
@@ -56,7 +58,7 @@ function drawNotif(){
 
 async function refresh(){
   const d=await api('/me');state.user=d.user;state.admin=Boolean(d.isAdmin);const u=d.user;
-  state.referral=d.settings.referral;state.notif=d.notifications;
+  state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
   const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
   $('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);
   $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
@@ -75,7 +77,7 @@ async function refresh(){
   $('homeAvatar').textContent=(u.firstName||u.username||'U').charAt(0).toUpperCase();$('profileAvatar').textContent=(u.firstName||u.username||'U').charAt(0).toUpperCase();
   $('welcomeText').textContent=d.settings.welcome||'Small tasks. Real airtime. Stay connected.';
   $('brandName').textContent=d.settings.appName||'Xmas Flex';state.channels=d.settings.requiredChannels||[];
-  $('withdrawBalance').textContent=money(u.balance);
+  $('withdrawBalance').textContent=money(u.balance);$('minimumWithdrawalText').textContent=money(d.settings.minimumWithdrawal||300);$('withdrawalClosed').classList.toggle('hidden',d.settings.withdrawalsEnabled!==false);$('walletForm').classList.toggle('hidden',d.settings.withdrawalsEnabled===false);
   $('profileName').textContent=[u.firstName,u.lastName].filter(Boolean).join(' ')||'User';$('profileId').textContent='Telegram ID: '+u.id;
   $('refLink').value=u.referralLink||'Referral link unavailable. Ask the admin to set the bot up.';
   const pend=money(d.stats.pending),red=money(d.stats.redeemed);
@@ -124,18 +126,19 @@ async function toggleNotifications(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.user)api('/notifications').then(s=>{state.notif=s;drawNotif()}).catch(()=>{})});
 
+async function loadBonanza(){try{const d=await api('/contest');const board=d.board||[],prizes=[5000,3000,1000,200,200,200,200,200,200,200];const podium=`<div class="bonanza-podium"><div class="podium-first"><span>🏆</span><b>1ST PLACE · GRAND CHAMPION</b><strong>₦5,000</strong><div class="podium-name">${board[0]?esc(board[0].name):"Awaiting winner"}</div><small>${board[0]?Number(board[0].points)+" tasks completed":"Contest leaderboard opens at start"}</small></div><div class="podium-wings"><div class="podium-second"><span>🥈</span><b>2ND PLACE</b><strong>₦3,000</strong><div class="podium-name">${board[1]?esc(board[1].name):"Awaiting winner"}</div><small>${board[1]?Number(board[1].points)+" tasks":"—"}</small></div><div class="podium-third"><span>🥉</span><b>3RD PLACE</b><strong>₦1,000</strong><div class="podium-name">${board[2]?esc(board[2].name):"Awaiting winner"}</div><small>${board[2]?Number(board[2].points)+" tasks":"—"}</small></div></div></div>`;$('bonanzaContent').innerHTML=`<div class="bonanza-hero"><div class="snow">❄ ✦ ❄</div><small>🎄 FESTIVE SEASON CONTEST</small><h2>XmasFlex Bonanza</h2><div class="prize-total">₦10,400</div><b>TOTAL PRIZE GIVE OUT</b><p>${d.active?'The contest is LIVE! Complete tasks to climb the leaderboard.':d.endedAt?'Contest ended — congratulations to our winners!':'Contest has not started yet. Get ready!'}</p><span class="contest-state ${d.active?'live':''}">${d.active?'● LIVE CONTEST':d.endedAt?'CONTEST ENDED':'COMING SOON'}</span></div>${podium}<div class="bonanza-card"><h3>🏅 Leaderboard</h3><p>Task completions after the admin starts the contest count toward your score.</p>${board.length?board.map((x,i)=>`<div class="bonanza-row ${x.you?'you':''}"><span class="rank">#${i+1}</span><b>${esc(x.name)}${x.you?' (You)':''}</b><span>${Number(x.points)} pts</span><strong>${money(prizes[i])}</strong></div>`).join(''):'<div class="empty">Leaderboard progress will appear when the contest starts.</div>'}</div><div class="bonanza-card"><h3>🎁 More winners</h3><p>Positions 4–10 each receive <b>₦200</b>.</p><div class="prize-grid">${[4,5,6,7,8,9,10].map(n=>`<span>${n}${n===4?'th':'th'} – ₦200</span>`).join('')}</div></div>`}catch(e){$('bonanzaContent').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}}
 /* ---------- wiring ---------- */
 const tasksUI=createTasks({refresh:()=>refresh()});
 const loadTasks=()=>tasksUI.load();
 document.addEventListener('click',e=>{
   const wt=e.target.closest('[data-wallet-tab]');
-  if(wt){document.querySelectorAll('[data-wallet-tab]').forEach(x=>x.classList.toggle('selected',x===wt));$('walletForm').classList.toggle('hidden',wt.dataset.walletTab!=='payouts');$('withdrawHistory').classList.toggle('hidden',wt.dataset.walletTab==='earnings');}
+  if(wt){document.querySelectorAll('[data-wallet-tab]').forEach(x=>x.classList.toggle('selected',x===wt));$('walletForm').classList.toggle('hidden',wt.dataset.walletTab!=='payouts'||!state.withdrawalsEnabled);$('withdrawHistory').classList.toggle('hidden',wt.dataset.walletTab==='earnings');}
   const j=e.target.closest('[data-join]');if(j){openTg('https://t.me/'+j.dataset.join);return}
   const b=e.target.closest('[data-go]');if(b)nav(b.dataset.go);
 });
-$('theme').onclick=()=>{nav('profile');toast(state.notif.enabled?'Telegram alerts are on. You can change this below.':'Telegram alerts are off. Turn them on below.')};
+$('theme').onclick=toggleTheme;$('themeRow').onclick=toggleTheme;
 $('notifRow').onclick=toggleNotifications;
-$('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{network:state.selectedNetwork,amount:state.selectedAmount,phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';await refresh()}catch(e){toast(e.message)}};
+$('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{network:state.selectedNetwork,amount:Number($('customAmount').value||state.selectedAmount),phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';$('customAmount').value='';await refresh()}catch(e){toast(e.message)}};
 
 // Reaching the dashboard: the server re-checks the required channels and, the first time, pays the inviter.
 async function enterApp(){
@@ -166,7 +169,7 @@ $('walletGetAirtime').onclick=()=>{document.querySelector('[data-wallet-tab="pay
 $('logoutBtn').onclick=()=>{if(tg?.close)tg.close();else location.reload()};
 $('channelLogout').onclick=()=>{if(tg?.close)tg.close();};
 
-(async()=>{try{
+(async()=>{try{try{applyTheme(localStorage.getItem('xf-theme')||'light')}catch{applyTheme('light')}
   if(!tg?.initData)throw Error('Open this Mini App from your Telegram bot.');
   await refresh();await loadTasks();
   $('loading').remove();$('app').hidden=false;$('bottomNav').hidden=false;

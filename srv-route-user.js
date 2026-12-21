@@ -51,6 +51,7 @@ const enter=async(req,res,next)=>{try{
   const gate=await checkChannels(req.user.id);
   if(!gate.ok)return res.json({ok:false,channels:gate.channels});
   const rewarded=await referral.onEnter(req.user.id);
+  require('./srv-refcheck').check(req.user.id).catch(e=>console.error(e.message));
   res.json({ok:true,channels:gate.channels,referralRewarded:rewarded});
 }catch(e){next(e)}};
 router.post('/enter',enter);

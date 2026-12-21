@@ -70,6 +70,16 @@ async function init(){
  ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS ban_reason TEXT NOT NULL DEFAULT '';
  ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS multi_exempt BOOLEAN NOT NULL DEFAULT FALSE;
  CREATE TABLE IF NOT EXISTS xf_devices(device_id TEXT NOT NULL,user_id BIGINT NOT NULL,ip TEXT NOT NULL DEFAULT '',first_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(device_id,user_id));`);
+ const hasRef=await query("SELECT 1 FROM information_schema.columns WHERE table_name='xf_users' AND column_name='ref_paid'");
+ if(!hasRef.rowCount)await tx(async q=>{
+  await q('ALTER TABLE xf_users ADD COLUMN ref_paid BIGINT NOT NULL DEFAULT 0, ADD COLUMN ref_left BIGINT NOT NULL DEFAULT 0, ADD COLUMN ref_channels JSONB');
+  // existing referrals: estimate what was paid from the current reward settings, and treat today's channels as joined
+  const v={};(await q('SELECT key,value FROM xf_settings')).rows.forEach(x=>{v[x.key]=x.value});
+  const n=x=>Math.max(0,Math.floor(Number(x)||0)),two=v.referral_mode==='two';
+  await q('UPDATE xf_users SET ref_paid=CASE WHEN ref_stage=1 THEN $1::bigint ELSE $2::bigint END WHERE referred_by IS NOT NULL AND ref_stage>=1',[n(v.referral_step1_bonus),two?n(v.referral_step1_bonus)+n(v.referral_step2_bonus):n(v.referral_bonus??50)]);
+  const keys=(Array.isArray(v.required_channels)?v.required_channels:[]).map(c=>typeof c==='string'?'@'+c.replace(/^@/,''):String(c.id||(c.username?'@'+String(c.username).replace(/^@/,''):''))).filter(Boolean);
+  await q('UPDATE xf_users SET ref_channels=$1::jsonb WHERE referred_by IS NOT NULL AND ref_stage>=1',[JSON.stringify(keys)]);
+ });
  const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");

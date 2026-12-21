@@ -2,7 +2,7 @@ import {api,money,esc,toast} from './web-api.js';
 import {openAdmin} from './web-page-admin.js';
 import {createTasks} from './web-tasks.js';
 const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor?.('#f8f7fc');}
-let state={user:null,withdrawalsEnabled:true,selectedNetwork:'MTN',selectedAmount:300,tasks:[],admin:false,channels:[],gated:false,notif:{enabled:false,botStarted:false,botLink:''},referral:null};
+let state={user:null,withdrawalsEnabled:true,selectedNetwork:'MTN',selectedAmount:0,tasks:[],admin:false,channels:[],gated:false,notif:{enabled:false,botStarted:false,botLink:''},referral:null};
 const $=id=>document.getElementById(id);
 function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('xf-theme',theme)}catch{}const dark=theme==='dark';$('themeHint').textContent=dark?'Dark mode enabled':'Light mode enabled';$('themeSw').classList.toggle('on',dark);$('themeRow').setAttribute('aria-checked',dark?'true':'false')}
 function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
@@ -94,7 +94,7 @@ async function refresh(){
   drawNotif();
 }
 function renderNetworks(){ $('networks').innerHTML=['MTN','Airtel','Glo','9mobile'].map(n=>`<button class="network ${state.selectedNetwork===n?'selected':''}" data-net="${n}"><img src="web-logo-${n.toLowerCase()}.png" alt="${n}"><span>${n}</span></button>`).join('');document.querySelectorAll('[data-net]').forEach(b=>b.onclick=()=>{state.selectedNetwork=b.dataset.net;renderNetworks()});}
-function renderAmounts(){ $('amounts').innerHTML=(state.amounts||[300,500,1000,2000,5000]).map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);renderAmounts()});}
+function renderAmounts(){ $('amounts').innerHTML=(state.amounts||[300,500,1000,2000,5000]).map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);$('customAmount').value=state.selectedAmount;renderAmounts()});}
 function renderChannels(list){$('channelList').innerHTML=list.map((c,i)=>{const link=c.inviteLink||(c.username?'https://t.me/'+String(c.username).replace(/^@/,''):'');return `<div class="item channel-item"><div class="itemicon">${c.joined?'✓':'➤'}</div><div class="grow"><b>${esc(c.title||'Channel')}</b><div class="muted">${c.username?esc('@'+String(c.username).replace(/^@/,''))+'<br>':''}${c.joined?'<span class=\"channel-verified\">✓ Verified — joined</span>':'Not joined yet'}</div></div>${!c.joined&&link?`<button class="btn small secondary" data-join="${esc(link)}">Join</button>`:!c.joined?'<span class="pill">Ask admin for link</span>':'<span class="pill">Verified</span>'}</div>`}).join('')||'<div class="empty">No channels configured.</div>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>openTg(b.dataset.join))}
 
 /* ---------- Telegram helpers ---------- */
@@ -165,7 +165,8 @@ document.addEventListener('click',e=>{
 });
 $('theme').onclick=toggleTheme;$('themeRow').onclick=toggleTheme;
 $('notifRow').onclick=toggleNotifications;
-$('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{network:state.selectedNetwork,amount:Number($('customAmount').value||state.selectedAmount),phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';$('customAmount').value='';await refresh()}catch(e){toast(e.message)}};
+$('customAmount').addEventListener('input',()=>{state.selectedAmount=Number($('customAmount').value);renderAmounts()});
+$('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{network:state.selectedNetwork,amount:Number($('customAmount').value||state.selectedAmount),phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';$('customAmount').value='';state.selectedAmount=0;await refresh()}catch(e){toast(e.message)}};
 
 // Reaching the dashboard: the server re-checks the required channels and, the first time, pays the inviter.
 async function enterApp(){

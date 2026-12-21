@@ -37,9 +37,9 @@ const who = (u) => u.first_name || (u.username ? '@' + u.username : 'A friend');
 
 // Stage 2 (two-step mode only). Runs on the caller's transaction; the invited user's row is already locked.
 async function stage2(q, u, cfg) {
-  if (cfg.mode !== 'two' || Number(u.ref_stage) !== 1 || Number(u.done) < cfg.tasksRequired) return null;
+  if (cfg.mode !== 'two' || Number(u.ref_stage) !== 1 || Number(u.done) < cfg.tasksRequired || Number(u.ref_left) > 0) return null;
   await credit(q, u.referred_by, cfg.step2, 'Referral reward (step 2)', `${who(u)} completed ${cfg.tasksRequired} tasks`);
-  await q('UPDATE xf_users SET ref_stage=2 WHERE id=$1', [u.id]);
+  await q('UPDATE xf_users SET ref_stage=2,ref_paid=ref_paid+$2 WHERE id=$1', [u.id, cfg.step2]);
   return { referrerId: String(u.referred_by), text: `🎁 ${who(u)} completed ${cfg.tasksRequired} tasks.${cfg.step2 > 0 ? ' ' + naira(cfg.step2) + ' was added to your balance.' : ''}` };
 }
 
@@ -47,7 +47,7 @@ async function stage2(q, u, cfg) {
 async function onEnter(userId) {
   const event = await tx(async (q) => {
     const cfg = await getConfig(q);
-    const r = await q('SELECT id,first_name,username,referred_by,ref_stage,entered_at,cardinality(tasks_completed)::int AS done FROM xf_users WHERE id=$1 FOR UPDATE', [userId]);
+    const r = await q('SELECT id,first_name,username,referred_by,ref_stage,ref_left,entered_at,cardinality(tasks_completed)::int AS done FROM xf_users WHERE id=$1 FOR UPDATE', [userId]);
     if (!r.rowCount) return null;
     const u = r.rows[0];
     if (!u.entered_at) await q('UPDATE xf_users SET entered_at=NOW() WHERE id=$1', [userId]);
@@ -56,7 +56,7 @@ async function onEnter(userId) {
     const one = cfg.mode === 'one', amount = one ? cfg.oneStep : cfg.step1;
     await q('UPDATE xf_users SET referrals=referrals+1 WHERE id=$1', [u.referred_by]);
     await credit(q, u.referred_by, amount, one ? 'Referral bonus' : 'Referral reward (step 1)', `${who(u)} joined using your link`);
-    await q('UPDATE xf_users SET ref_stage=$2 WHERE id=$1', [userId, one ? 2 : 1]);
+    await q('UPDATE xf_users SET ref_stage=$2,ref_paid=$3 WHERE id=$1', [userId, one ? 2 : 1, amount]);
     const money = amount > 0 ? ` ${naira(amount)} was added to your balance.` : '';
     const more = !one && cfg.step2 > 0 ? ` You'll get ${naira(cfg.step2)} more when they complete ${cfg.tasksRequired} tasks.` : '';
     const msg=await message('referral_message',{friend:who(u),reward:naira(amount),more});return { referrerId: String(u.referred_by), text: msg.text, entities:msg.entities };
@@ -69,7 +69,7 @@ async function onEnter(userId) {
 async function afterTask(q, userId) {
   const cfg = await getConfig(q);
   if (cfg.mode !== 'two') return null;
-  const r = await q('SELECT id,first_name,username,referred_by,ref_stage,cardinality(tasks_completed)::int AS done FROM xf_users WHERE id=$1', [userId]);
+  const r = await q('SELECT id,first_name,username,referred_by,ref_stage,ref_left,cardinality(tasks_completed)::int AS done FROM xf_users WHERE id=$1', [userId]);
   if (!r.rowCount || !r.rows[0].referred_by) return null;
   return stage2(q, r.rows[0], cfg);
 }

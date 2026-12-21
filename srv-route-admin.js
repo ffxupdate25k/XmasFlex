@@ -123,11 +123,13 @@ router.get('/users/:id',wrap(async(req,res)=>{
   res.json({sameDevice:dev.rows,sameIp:sameIp.rows,user:{...u,balance:Number(u.balance),total_earned:Number(u.total_earned),tasks_completed:u.tasks_completed.length},activities:acts.rows,withdrawals:ws.rows,inviter:inv.rows[0]||null,
     isAdmin:adm.rowCount>0||cfg.ADMIN_IDS.includes(String(u.id)),isEnvAdmin:cfg.ADMIN_IDS.includes(String(u.id))});
 }));
+router.get('/referral-check',wrap(async(req,res)=>res.json(await require('./srv-refcheck').summary())));
+router.post('/referral-check',wrap(async(req,res)=>{const rc=require('./srv-refcheck');rc.sweep().catch(e=>console.error(e.message));res.json(await rc.summary())}));
 router.post('/users/balance',wrap(async(req,res)=>{
   const id=String(req.body.userId||''),amount=Number(req.body.amount),note=clean(req.body.note,80);
   if(!isId(id)||!Number.isSafeInteger(amount)||amount===0)throw new HttpError(400,'Enter a user ID and non-zero whole-number amount.');
   const bal=await tx(async q=>{
-    const r=await q('UPDATE xf_users SET balance=GREATEST(0,balance+$2),total_earned=CASE WHEN $2>0 THEN total_earned+$2 ELSE total_earned END WHERE id=$1 RETURNING balance',[id,amount]);
+    const r=await q('UPDATE xf_users SET balance=CASE WHEN $2<0 THEN LEAST(balance,GREATEST(0,balance+$2)) ELSE balance+$2 END,total_earned=CASE WHEN $2>0 THEN total_earned+$2 ELSE total_earned END WHERE id=$1 RETURNING balance',[id,amount]);
     if(!r.rowCount)throw new HttpError(404,'User not found.');
     await q('INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,$2,$3,$4)',[id,amount>0?'Admin credit':'Admin balance adjustment',note||'Balance adjusted by admin',amount]);
     return Number(r.rows[0].balance);

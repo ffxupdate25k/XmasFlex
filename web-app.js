@@ -7,6 +7,10 @@ const $=id=>document.getElementById(id);
 function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('xf-theme',theme)}catch{}const dark=theme==='dark';$('themeHint').textContent=dark?'Dark mode enabled':'Light mode enabled';$('themeSw').classList.toggle('on',dark);$('themeRow').setAttribute('aria-checked',dark?'true':'false')}
 function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
 
+/* ---------- loading screen photo ---------- */
+function showLoaderPhoto(src){const core=$('loaderCore');if(!core||!src||!/^data:image\/(jpeg|png|webp);base64,/i.test(src))return;core.textContent='';const im=document.createElement('img');im.src=src;im.alt='';im.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';core.appendChild(im)}
+try{showLoaderPhoto(localStorage.getItem('xf-loader-photo')||'')}catch{} // last photo is shown immediately, before the server answers
+
 /* ---------- navigation ---------- */
 function nav(page){
   if(state.gated&&page!=='channels')return;                 // must join the required channels first
@@ -58,7 +62,7 @@ function drawNotif(){
 
 async function refresh(){
   const d=await api('/me');state.user=d.user;state.admin=Boolean(d.isAdmin);const u=d.user;
-  const loaderPhoto=d.settings.loading_profile_photo||'';if(loaderPhoto){const core=$('loaderCore');if(core){core.textContent='';const im=document.createElement('img');im.src=loaderPhoto;im.alt='';im.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';core.appendChild(im)}}state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
+  const loaderPhoto=d.settings.loading_profile_photo||'';try{loaderPhoto?localStorage.setItem('xf-loader-photo',loaderPhoto):localStorage.removeItem('xf-loader-photo')}catch{}showLoaderPhoto(loaderPhoto);state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
   const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
   $('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);
   $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
@@ -152,7 +156,6 @@ const loadTasks=()=>tasksUI.load();
 document.addEventListener('click',e=>{
   const wt=e.target.closest('[data-wallet-tab]');
   if(wt){document.querySelectorAll('[data-wallet-tab]').forEach(x=>x.classList.toggle('selected',x===wt));$('walletForm').classList.toggle('hidden',wt.dataset.walletTab!=='payouts'||!state.withdrawalsEnabled);$('withdrawHistory').classList.toggle('hidden',wt.dataset.walletTab==='earnings');}
-  const j=e.target.closest('[data-join]');if(j){openTg('https://t.me/'+j.dataset.join);return}
   const b=e.target.closest('[data-go]');if(b)nav(b.dataset.go);
   const closeReceipt=e.target.closest('.receipt-close');if(closeReceipt){const r=closeReceipt.closest('.receipt');r?.removeAttribute('open');return;}
 });

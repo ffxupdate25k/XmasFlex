@@ -50,21 +50,50 @@ router.post('/settings',wrap(async(req,res)=>{
 
 // ---------- Required channels ----------
 const chanName=raw=>String(raw||'').trim().replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i,'').replace(/^@/,'').replace(/[?#/].*$/,'');
-const channelKey=c=>String(c?.id||c?.username||c?.name||c||'').replace(/^@/,'').toLowerCase();
+// Stored channels can be objects ({id,username,title,inviteLink}) or, from older versions, plain strings.
+const chanOf=raw=>typeof raw==='string'?{id:'',username:chanName(raw),title:chanName(raw)}:(raw||{});
+const chanId=c=>String(c.id||'').trim().toLowerCase();
+const chanUser=c=>String(c.username||'').replace(/^@/,'').trim().toLowerCase();
+// The identity of a channel exactly as it is STORED (what Remove must send back).
+const chanKey=raw=>{const c=chanOf(raw);return chanId(c)||chanUser(c)||String(c.title||'').trim().toLowerCase()};
+const sameChannel=(a,b)=>{a=chanOf(a);b=chanOf(b);return (!!chanId(a)&&chanId(a)===chanId(b))||(!!chanUser(a)&&chanUser(a)===chanUser(b))};
 router.get('/channels',wrap(async(req,res)=>{
   const list=await setting('required_channels',[]);let me=null;try{me=await call('getMe')}catch{}
-  const out=await Promise.all(list.map(async raw=>{const c=typeof raw==='string'?{username:chanName(raw)}:raw||{};const chatId=c.id||(c.username?'@'+String(c.username).replace(/^@/,''):'');try{const chat=await call('getChat',{chat_id:chatId});let botAdmin=false;if(me){try{const m=await call('getChatMember',{chat_id:chatId,user_id:me.id});botAdmin=['administrator','creator'].includes(m.status)}catch{}}return{...c,id:String(c.id||chat.id||''),username:String(c.username||chat.username||''),title:String(c.title||chat.title||c.username||'Channel'),found:true,botAdmin}}catch{return{...c,title:c.title||c.username||c.id||'Channel',found:false,botAdmin:false}}}));res.json({channels:out});
+  const out=await Promise.all(list.map(async raw=>{const c=chanOf(raw);const key=chanKey(raw);const chatId=c.id||(c.username?'@'+String(c.username).replace(/^@/,''):'');
+    if(!chatId)return{...c,key,title:c.title||'Channel',found:false,botAdmin:false};
+    try{const chat=await call('getChat',{chat_id:chatId});let botAdmin=false;if(me){try{const m=await call('getChatMember',{chat_id:chatId,user_id:me.id});botAdmin=['administrator','creator'].includes(m.status)}catch{}}return{...c,key,id:String(c.id||chat.id||''),username:String(c.username||chat.username||''),title:String(c.title||chat.title||c.username||'Channel'),found:true,botAdmin}}
+    catch{return{...c,key,title:c.title||c.username||c.id||'Channel',found:false,botAdmin:false}}}));
+  res.json({channels:out});
 }));
 router.post('/channels',wrap(async(req,res)=>{
   const rawId=String(req.body.id||'').trim(),username=chanName(req.body.username||req.body.channel||''),display=String(req.body.title||'').trim(),inviteLink=String(req.body.inviteLink||'').trim();
   if(!rawId&&!username)throw new HttpError(400,'Enter a Telegram channel ID or public username.');
   if(username&&!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(username))throw new HttpError(400,'Enter a valid public channel username.');
   if(rawId&&!/^-100\d{5,}$/.test(rawId))throw new HttpError(400,'Channel ID should be a Telegram supergroup/channel ID starting with -100.');
+  if(inviteLink&&!/^https?:\/\//i.test(inviteLink))throw new HttpError(400,'The invite link must start with https://');
   const chatId=rawId||'@'+username;let chat;try{chat=await call('getChat',{chat_id:chatId})}catch{throw new HttpError(400,"Telegram can't find this channel. Check the ID/username and make sure the bot can access it.")}
-  const list=await setting('required_channels',[]);if(list.some(x=>channelKey(x)===channelKey({id:rawId||chat.id,username})))throw new HttpError(400,'That channel is already added.');if(list.length>=30)throw new HttpError(400,'Maximum 30 channels.');
-  const item={id:String(rawId||chat.id),username:username||chat.username||'',title:display||chat.title||username||rawId,inviteLink};await setSetting('required_channels',[...list,item]);await audit(req.user.id,'Channel added',item.title);res.json({ok:true,channel:item});
+  const item={id:String(rawId||chat.id),username:username||chat.username||'',title:display||chat.title||username||rawId,inviteLink};
+  const list=await setting('required_channels',[]);
+  if(list.some(x=>sameChannel(x,item)))throw new HttpError(400,'That channel is already added.');
+  if(list.length>=30)throw new HttpError(400,'Maximum 30 channels.');
+  await setSetting('required_channels',[...list,item]);await audit(req.user.id,'Channel added',item.title);res.json({ok:true,channel:item});
 }));
-router.delete('/channels/:name',wrap(async(req,res)=>{const list=await setting('required_channels',[]);const target=decodeURIComponent(req.params.name).replace(/^@/,'').toLowerCase();const kept=list.filter(x=>{const c=typeof x==='string'?{id:'',username:chanName(x)}:(x||{});const keys=[c.id,c.username,chanName(c.username||''),c.title].filter(Boolean).map(v=>String(v).replace(/^@/,'').toLowerCase());return !keys.includes(target)});await setSetting('required_channels',kept);await audit(req.user.id,'Channel removed',target);res.json({ok:true,removed:list.length-kept.length,channels:kept})}));
+router.delete('/channels/:name',wrap(async(req,res)=>{
+  let target=String(req.params.name||'');try{target=decodeURIComponent(target)}catch{}
+  target=target.replace(/^@/,'').trim().toLowerCase();
+  if(!target)throw new HttpError(400,'No channel was given.');
+  const list=await setting('required_channels',[]);
+  const hit=(x)=>{const c=chanOf(x);return chanId(c)===target||chanUser(c)===target||(!chanId(c)&&!chanUser(c)&&String(c.title||'').trim().toLowerCase()===target)};
+  let kept=list.filter(x=>!hit(x));
+  if(kept.length===list.length){
+    // Older entries were saved with only a username, but the admin list shows the numeric ID Telegram reports for them. Match through Telegram.
+    const drop=await Promise.all(list.map(async x=>{const c=chanOf(x);if(chanId(c)||!chanUser(c))return false;try{const chat=await call('getChat',{chat_id:'@'+chanUser(c)});return String(chat.id).toLowerCase()===target}catch{return false}}));
+    kept=list.filter((_,i)=>!drop[i]);
+  }
+  if(kept.length===list.length)throw new HttpError(404,'That channel was not found. It may already have been removed.');
+  await setSetting('required_channels',kept);await audit(req.user.id,'Channel removed',target);
+  res.json({ok:true,removed:list.length-kept.length,channels:kept});
+}));
 
 // ---------- Users ----------
 router.get('/users',wrap(async(req,res)=>{
@@ -327,14 +356,17 @@ router.post('/contest/end',wrap(async(req,res)=>{
   const active=await setting('contest_active',false),startedAt=await setting('contest_started_at',null);
   if(!active||!startedAt)throw new HttpError(409,'There is no active contest to end.');
   const lock=await query("UPDATE xf_settings SET value='false'::jsonb WHERE key='contest_active' AND value='true'::jsonb RETURNING key");if(!lock.rowCount)throw new HttpError(409,'The contest has already been ended by another admin.');
-  const board=await contestBoard(startedAt),prizes=[5000,3000,1000,200,200,200,200,200,200,200];
-  await tx(async q=>{
-    for(let i=0;i<Math.min(board.length,prizes.length);i++){
-      const w=board[i],amount=prizes[i];
-      await q('UPDATE xf_users SET balance=balance+$2,total_earned=total_earned+$2 WHERE id=$1',[w.userId,amount]);
-      await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Bonanza prize',$2,$3)",[w.userId,'XmasFlex Bonanza — position '+(i+1),amount]);
-    }
-  });
+  const prizes=[5000,3000,1000,200,200,200,200,200,200,200];let board;
+  try{
+    board=await contestBoard(startedAt);
+    await tx(async q=>{
+      for(let i=0;i<Math.min(board.length,prizes.length);i++){
+        const w=board[i],amount=prizes[i];
+        await q('UPDATE xf_users SET balance=balance+$2,total_earned=total_earned+$2 WHERE id=$1',[w.userId,amount]);
+        await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Bonanza prize',$2,$3)",[w.userId,'XmasFlex Bonanza — position '+(i+1),amount]);
+      }
+    });
+  }catch(e){await setSetting('contest_active',true);throw e} // nothing was paid, so the contest stays live and can be ended again
   const endedAt=new Date().toISOString();await setSetting('contest_ended_at',endedAt);
   await audit(req.user.id,'Bonanza contest ended','Paid '+Math.min(board.length,10)+' winners');
   res.json({ok:true,board:board.slice(0,10).map((x,i)=>({...x,prize:prizes[i]})),endedAt});

@@ -39,8 +39,10 @@ async function checkChannels(userId){
     const c=typeof item==='string'?{username:item.replace(/^@/,''),title:item.replace(/^@/,'')}:item||{};
     const chatId=c.id|| (c.username?'@'+String(c.username).replace(/^@/,''):'');
     if(!chatId)continue;
-    let joined=false;
-    try{const m=await call('getChatMember',{chat_id:chatId,user_id:Number(userId)});joined=['creator','administrator','member'].includes(m.status)||(m.status==='restricted'&&!!m.is_member)}catch(e){console.error('Channel check failed for '+chatId+':',e.message)}
+    let joined=false,gone=false;
+    try{const m=await call('getChatMember',{chat_id:chatId,user_id:Number(userId)});joined=['creator','administrator','member'].includes(m.status)||(m.status==='restricted'&&!!m.is_member)}
+    catch(e){console.error('Channel check failed for '+chatId+':',e.message);gone=/chat not found|channel_private|bot was kicked|bot is not a member of the (channel|supergroup) chat|peer_id_invalid/i.test(e.message||'')}
+    if(gone)continue; // the channel was deleted or the bot was removed: nobody can join it, so it must not block users (the admin list shows it as 'Not found by bot')
     results.push({id:String(c.id||''),username:String(c.username||''),title:String(c.title||c.name||c.username||'Channel'),inviteLink:String(c.inviteLink||''),joined});
   }
   return{ok:results.every(x=>x.joined),channels:results};

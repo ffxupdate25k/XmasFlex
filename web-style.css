@@ -197,3 +197,16 @@ textarea.adm-in{min-height:96px;resize:vertical}
 .avatar.large{width:132px;height:132px;flex:none;margin-left:auto;margin-right:auto;border-radius:24px;overflow:hidden}
 .avatar.large img{width:100%;height:100%;object-fit:contain;border-radius:inherit}
 @media (prefers-reduced-motion:reduce){.dashboard-balance.spin,.dashboard-balance.spin-back,.nav .earn-btn .ui-nav-icon{animation:none}}
+
+/* admin logo, loader networks, status message */
+.xf-logo.has-logo{overflow:hidden;padding:0}.xf-logo img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.loader-core>.xf-logo{display:grid;place-items:center;width:100%;height:100%;border-radius:inherit}
+.xf-mini{display:inline-block;width:1.3em;height:1.3em;border-radius:50%;vertical-align:middle;line-height:1.3em}
+.orbit-logo.mtn,.orbit-logo.airtel,.orbit-logo.glo,.orbit-logo.nine{width:36px;height:36px;border-radius:50%;background:#fff;overflow:hidden}
+.orbit-logo img{width:100%;height:100%;border-radius:50%}
+.orbit-logo::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,#ffffffd0 50%,transparent 65%);animation:logoshine 1.4s ease-in-out infinite}
+@keyframes logoshine{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
+#toast,:root[data-theme="dark"] #toast{background:#0b3d25;color:#fff;border:2px solid #ffd35c;font-weight:800;font-size:15px;text-align:center;text-shadow:0 1px 1px #000a;box-shadow:0 8px 28px #0008;animation:toastpop .5s cubic-bezier(.2,1.6,.4,1),toastglow 1s .5s ease-in-out 2}
+@keyframes toastpop{from{opacity:0;transform:translateY(30px) scale(.85)}}
+@keyframes toastglow{50%{box-shadow:0 0 20px 4px #ffd35c99}}
+@media (prefers-reduced-motion:reduce){#toast,.orbit-logo::after{animation:none}.orbit-logo::after{display:none}}

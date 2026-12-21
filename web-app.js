@@ -8,8 +8,9 @@ function applyTheme(theme){document.documentElement.dataset.theme=theme;try{loca
 function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
 
 /* ---------- loading screen photo ---------- */
-function showChannelLogo(src){const el=$('channelLogo');if(el&&/^data:image\/(jpeg|png|webp);base64,/i.test(src||''))el.innerHTML=`<img src="${src}" alt="">`}
-function showLoaderPhoto(src){showChannelLogo(src);const core=$('loaderCore');if(!core||!src||!/^data:image\/(jpeg|png|webp);base64,/i.test(src))return;core.textContent='';const im=document.createElement('img');im.src=src;im.alt='';im.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';core.appendChild(im)}
+function applyLogo(){const im=new Image();im.onload=()=>document.querySelectorAll('.xf-logo').forEach(el=>{el.innerHTML=`<img src="${im.src}" alt="">`;el.classList.add('has-logo')});im.src='xf-logo'}
+applyLogo();
+function showLoaderPhoto(){applyLogo()}
 try{showLoaderPhoto(localStorage.getItem('xf-loader-photo')||'')}catch{} // last photo is shown immediately, before the server answers
 
 /* ---------- navigation ---------- */
@@ -155,7 +156,7 @@ async function loadBonanza(){
   </section>`;
   const rows=board.map((x,i)=>`<div class="contest-table-row ${x.you?'is-you':''}"><span class="contest-rank">${i+1}</span><div class="contest-user">${player(x)}<span><b>${esc(x.name)}${x.you?' <i>YOU</i>':''}</b><small>${Number(x.invites||0)} invites · ${Number(x.tasks||0)} tasks</small></span></div><b class="contest-points">${Number(x.points).toLocaleString()} pts</b><strong class="contest-reward">${money(prizes[i])}</strong></div>`).join('');
   const me=d.me||board.find(x=>x.you)||{name:state.user?.firstName||'You',rank:null,points:0};
-  $('bonanzaContent').innerHTML=`<div class="bonanza-hero snow-scene"><div class="snow" aria-hidden="true">❄</div><small>🎄 FESTIVE SEASON CONTEST 🎄</small><h2>XmasFlex Bonanza</h2><div class="prize-total">₦10,400</div><b>TOTAL PRIZE GIVE OUT</b><p>${d.active?'The contest is LIVE! Get at least 10 qualified invites to enter. Invites and approved tasks both earn points.':d.endedAt?'Contest ended — congratulations to our winners!':'Contest has not started yet. Get ready!'}</p><span class="contest-state ${d.active?'live':''}">${d.active?'● LIVE CONTEST':d.endedAt?'CONTEST ENDED':'COMING SOON'}</span></div>
+  $('bonanzaContent').innerHTML=`<div class="bonanza-hero snow-scene"><div class="snow" aria-hidden="true">❄</div><small><span class="xf-logo xf-mini">🎄</span> FESTIVE SEASON CONTEST</small><h2>XmasFlex Bonanza</h2><div class="prize-total">₦10,400</div><b>TOTAL PRIZE GIVE OUT</b><p>${d.active?'The contest is LIVE! Get at least 10 qualified invites to enter. Invites and approved tasks both earn points.':d.endedAt?'Contest ended — congratulations to our winners!':'Contest has not started yet. Get ready!'}</p><span class="contest-state ${d.active?'live':''}">${d.active?'● LIVE CONTEST':d.endedAt?'CONTEST ENDED':'COMING SOON'}</span></div>
   <div class="contest-toolbar"><span>🏆 TOP 3 CHAMPIONS</span><span>${d.active?'● LIVE':'XMAS EDITION'}</span></div>${me&&!me.eligible?`<div class="contest-eligibility">🎯 You have <b>${Number(me.invites||0)}/10</b> qualified invites. Invite ${Math.max(0,10-Number(me.invites||0))} more to enter the leaderboard. Your task progress: ${Number(me.tasks||0)} tasks.</div>`:''}${podium}
   <section class="contest-table-card"><header><div><b>🏅 Leaderboard</b><small>Rankings update as you complete eligible tasks</small></div><span>EST. REWARD</span></header>
   <div class="contest-table-head"><span>RANK</span><span>PLAYER</span><span>POINTS</span><span>PRIZE</span></div>
@@ -163,7 +164,7 @@ async function loadBonanza(){
   </section>
   <div class="bonanza-card"><h3>🎁 More winners</h3><p>Positions 4–10 each receive ₦200.</p><div class="prize-grid">${[4,5,6,7,8,9,10].map(n=>`<span>${n}th place · ₦200</span>`).join('')}</div></div>
   <div class="contest-bottom-dock">${player(me||{name:state.user?.firstName||'U'})}<div><b>${me.rank?'Your rank #'+me.rank:'Your rank —'}</b><small>${Number(me.points||0).toLocaleString()} pts · ${Number(me.invites||0)} invites</small></div><button class="btn" data-go="invite">Invite Friends</button></div>`;
- }catch(e){$('bonanzaContent').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+ ;applyLogo()}catch(e){$('bonanzaContent').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
 }
 /* ---------- wiring ---------- */
 const tasksUI=createTasks({refresh:()=>refresh()});

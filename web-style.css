@@ -168,10 +168,32 @@ textarea.adm-in{min-height:96px;resize:vertical}
 .dashboard-balance::after{content:"";position:absolute;inset:0 auto 0 -40%;width:28%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);transform:skewX(-20deg);animation:shine 3.5s ease-in-out infinite;pointer-events:none}
 @keyframes shine{60%,to{left:130%}}
 @media (prefers-reduced-motion:reduce){.dashboard-balance::after{display:none}}
-.home-bonanza{display:grid;gap:8px;width:100%;margin:12px 0;padding:13px;border:0;border-radius:20px;background:#211454;color:#fff;text-align:center;font:inherit}
+.home-bonanza{display:grid;gap:8px;width:100%;margin:12px 0;padding:13px;border:0;border-radius:20px;color:#fff;text-align:center;font:inherit}
 .home-bonanza>strong{font-size:22px;color:#ffd35c}
 .hb-top{display:flex;justify-content:space-between;align-items:center;font-size:12px}.hb-top em{font-style:normal;color:#9ff0e0}
 .hb-prizes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:11px}.hb-prizes>span{border:1px solid #6d5ab8;border-radius:12px;padding:6px}.hb-prizes b{display:block;font-size:14px}
 #home .welcome{margin:8px 0;align-items:center}#home .welcome h1{font-size:18px;margin:0}#home .welcome p{font-size:12px;margin:2px 0 0}#home .welcome .avatar{width:40px;height:40px;flex:0 0 40px}
 .channel-head{text-align:center}#channelLogo{width:76px;height:76px;margin:0 auto 10px;border-radius:20px;overflow:hidden;display:grid;place-items:center;font-size:36px;color:#fff;background:linear-gradient(135deg,#38208c,#6d3df0)}#channelLogo img{width:100%;height:100%;object-fit:cover}
 #channels .sub{text-align:center}#channels .channel-item+.channel-item{margin-top:10px}
+
+/* dual balance, earn button, bonanza, avatar */
+#home{overflow-x:clip}
+#home .welcome{margin:0 0 14px}#home .welcome h1{font-size:14px}#home .welcome p{font-size:11px}#home .welcome .avatar{width:30px;height:30px;flex:0 0 30px}
+.dashboard-balance{touch-action:pan-y;transform-origin:50% 12px;user-select:none;padding-top:28px}
+.pin{position:absolute;top:5px;left:calc(50% - 8px);width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff9a9a,#c4121f 65%);box-shadow:0 3px 5px #0008;z-index:2}
+.dashboard-balance.spin{animation:pinspin .72s ease-in-out;z-index:3}.dashboard-balance.spin-back{animation:pinspin .72s ease-in-out reverse;z-index:3}
+@keyframes pinspin{to{transform:rotate(360deg)}}
+.bal-dots{display:flex;justify-content:center;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+.bal-dots button{width:22px;height:22px;border:7px solid transparent;border-radius:50%;background:var(--muted) padding-box;padding:0;opacity:.45}.bal-dots button.on{opacity:1}
+.home-bonanza.bonanza-hero{padding:22px 16px;gap:10px;border:2px solid #f5df9b}
+.hb-title{font-size:23px;font-weight:900}
+.home-bonanza .prize-total{margin:0;font-size:44px}
+.home-bonanza .hb-prizes>span{border-color:#f5df9b;background:#0003}
+.wallet-pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.wallet-pick button{padding:10px;border-radius:14px;border:2px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:12px}.wallet-pick b{display:block;font-size:17px}.wallet-pick button.selected{border-color:var(--purple)}.wallet-pick button:disabled{opacity:.45}
+.nav .earn-btn .ui-nav-icon{width:62px;height:62px;margin:-30px auto 2px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#35e07a,#0b8a43);color:#fff;border:4px solid var(--panel);animation:earnglow 1.8s ease-in-out infinite}
+.nav .earn-btn .ui-nav-icon svg{width:30px;height:30px;stroke:#fff}
+.nav,.navin{overflow:visible}
+@keyframes earnglow{0%,100%{box-shadow:0 0 6px #35e07a80}50%{box-shadow:0 0 22px 6px #35e07acc}}
+.avatar.large{width:132px;height:132px;flex:none;margin-left:auto;margin-right:auto;border-radius:24px;overflow:hidden}
+.avatar.large img{width:100%;height:100%;object-fit:contain;border-radius:inherit}
+@media (prefers-reduced-motion:reduce){.dashboard-balance.spin,.dashboard-balance.spin-back,.nav .earn-btn .ui-nav-icon{animation:none}}

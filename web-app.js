@@ -66,7 +66,7 @@ async function refresh(){
   const loaderPhoto=d.settings.loading_profile_photo||'';try{loaderPhoto?localStorage.setItem('xf-loader-photo',loaderPhoto):localStorage.removeItem('xf-loader-photo')}catch{}showLoaderPhoto(loaderPhoto);state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
   const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
   loadHomeBonanza();
-  $('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);
+  state.bal={main:u.mainBalance,task:u.taskBalance};state.open={main:d.settings.mainWithdrawals,task:d.settings.taskWithdrawals};paintBalance();$('earned').textContent=money(u.totalEarned);
   $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
   $('qualifiedCount').textContent=u.referrals;$('inviteQualified').textContent=u.referrals;
   $('earnedSmall').textContent=money(u.totalEarned);$('walletEarned').textContent=money(u.totalEarned);
@@ -92,6 +92,18 @@ async function refresh(){
   $('profileAdminBtn').classList.toggle('hidden',!d.isAdmin);
   drawNotif();
 }
+function paintBalance(){const s=state.side||'main',b=state.bal||{main:0,task:0},o=state.open||{};
+  $('balLabel').textContent=s==='main'?'Main balance · referrals & contests':'Task balance · task rewards';$('balance').textContent=money(b[s]);
+  if(!state.wallet||o[state.wallet]===false)state.wallet=o.main===false&&o.task!==false?'task':'main';
+  $('pickMain').textContent=o.main===false?'Closed':money(b.main);$('pickTask').textContent=o.task===false?'Closed':money(b.task);
+  document.querySelectorAll('[data-wallet]').forEach(x=>{x.disabled=o[x.dataset.wallet]===false;x.classList.toggle('selected',x.dataset.wallet===state.wallet)});
+  $('withdrawBtn').disabled=o[state.wallet]===false;
+  document.querySelectorAll('.bal-dots button').forEach((x,i)=>x.classList.toggle('on',(i===1)===(s==='task')))}
+function spinBalance(dir){const c=$('balCard');if(c.classList.contains('spin')||c.classList.contains('spin-back'))return;const cls=dir>0?'spin':'spin-back';c.classList.add(cls);
+  setTimeout(()=>{state.side=state.side==='task'?'main':'task';paintBalance()},350);setTimeout(()=>c.classList.remove(cls),720)}
+{let x=null;const c=$('balCard');c.addEventListener('pointerdown',e=>{x=e.clientX});c.addEventListener('pointerup',e=>{if(x!==null&&Math.abs(e.clientX-x)>40)spinBalance(x-e.clientX);x=null});
+  document.querySelectorAll('.bal-dots button').forEach((b,i)=>b.onclick=()=>{if((i===1)!==(state.side==='task'))spinBalance(1)});
+  document.querySelectorAll('[data-wallet]').forEach(b=>b.onclick=()=>{state.wallet=b.dataset.wallet;paintBalance()})}
 function renderNetworks(){ $('networks').innerHTML=['MTN','Airtel','Glo','9mobile'].map(n=>`<button class="network ${state.selectedNetwork===n?'selected':''}" data-net="${n}"><img src="web-logo-${n.toLowerCase()}.png" alt="${n}"><span>${n}</span></button>`).join('');document.querySelectorAll('[data-net]').forEach(b=>b.onclick=()=>{state.selectedNetwork=b.dataset.net;renderNetworks()});}
 function renderAmounts(){ $('amounts').innerHTML=[300,500,1000,2000,5000].map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);renderAmounts()});}
 function renderChannels(list){$('channelList').innerHTML=list.map((c,i)=>{const link=c.inviteLink||(c.username?'https://t.me/'+String(c.username).replace(/^@/,''):'');return `<div class="item channel-item"><div class="itemicon">${c.joined?'✓':'➤'}</div><div class="grow"><b>${esc(c.title||'Channel')}</b><div class="muted">${c.username?esc('@'+String(c.username).replace(/^@/,''))+'<br>':''}${c.joined?'<span class=\"channel-verified\">✓ Verified — joined</span>':'Not joined yet'}</div></div>${!c.joined&&link?`<button class="btn small secondary" data-join="${esc(link)}">Join</button>`:!c.joined?'<span class="pill">Ask admin for link</span>':'<span class="pill">Verified</span>'}</div>`}).join('')||'<div class="empty">No channels configured.</div>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>openTg(b.dataset.join))}
@@ -164,7 +176,7 @@ document.addEventListener('click',e=>{
 });
 $('theme').onclick=toggleTheme;$('themeRow').onclick=toggleTheme;
 $('notifRow').onclick=toggleNotifications;
-$('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{network:state.selectedNetwork,amount:Number($('customAmount').value||state.selectedAmount),phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';$('customAmount').value='';await refresh()}catch(e){toast(e.message)}};
+$('withdrawBtn').onclick=async()=>{try{await api('/withdraw','POST',{wallet:state.wallet,network:state.selectedNetwork,amount:Number($('customAmount').value||state.selectedAmount),phone:$('phone').value});toast('Withdrawal request submitted for admin review.');$('phone').value='';$('customAmount').value='';await refresh()}catch(e){toast(e.message)}};
 
 // Reaching the dashboard: the server re-checks the required channels and, the first time, pays the inviter.
 async function enterApp(){

@@ -66,7 +66,14 @@ async function init(){
  }
  for(const t of (await query('SELECT id,verify_type,link FROM xf_tasks')).rows){const c=categorizeTask(t);await query('UPDATE xf_tasks SET category=$2 WHERE id=$1 AND category<>$2',[t.id,c])}
  await query("UPDATE xf_broadcasts SET status='error' WHERE status='running'");
- const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
+ const hasTaskBal=await query("SELECT 1 FROM information_schema.columns WHERE table_name='xf_users' AND column_name='task_balance'");
+ if(!hasTaskBal.rowCount){
+  // one-time split: balance stays the total; task_balance is the part that came from tasks
+  await query(`ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS task_balance BIGINT NOT NULL DEFAULT 0;
+  UPDATE xf_users u SET task_balance=GREATEST(0,LEAST(u.balance,COALESCE((SELECT SUM(amount) FROM xf_activity a WHERE a.user_id=u.id AND a.title='Task reward'),0)))`);
+ }
+ await query("ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS wallet TEXT NOT NULL DEFAULT 'main'");
+ const defaults={task_withdrawals_enabled:true,main_withdrawals_enabled:true,maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");
  const seeded=await query("SELECT 1 FROM xf_settings WHERE key='tasks_seeded'");

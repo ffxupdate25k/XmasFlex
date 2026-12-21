@@ -30,14 +30,14 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','withdrawal_amounts','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','task_withdrawals_enabled','main_withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message','loading_profile_photo'];
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','withdrawal_amounts','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message','loading_profile_photo'];
 router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);const defaults={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4'};o.geodnatech_network_ids={...defaults,...(o.geodnatech_network_ids||{})};o.geodnatech_token_set=!!(await setting('geodnatech_api_token',''));o.geodnatech_api_token='';res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
   if(b.referral_mode!==undefined){if(!['one','two'].includes(b.referral_mode))throw new HttpError(400,'Referral reward must be one step or two steps.');await setSetting('referral_mode',b.referral_mode)}
   if(b.referral_tasks_required!==undefined){const v=Number(b.referral_tasks_required);if(!Number.isSafeInteger(v)||v<1)throw new HttpError(400,'Required tasks must be 1 or more.');await setSetting('referral_tasks_required',v)}
   for(const k of ['referral_bonus','referral_step1_bonus','referral_step2_bonus','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_fee_percent','withdrawal_cooldown_minutes'])if(b[k]!==undefined){const v=Number(b[k]);if(!Number.isSafeInteger(v)||v<0||(k==='withdrawal_fee_percent'&&v>100))throw new HttpError(400,k==='withdrawal_fee_percent'?'Withdrawal fee must be between 0 and 100%.':'Numeric settings must be zero or higher.');await setSetting(k,v)}
-  for(const k of ['withdrawals_enabled','task_withdrawals_enabled','main_withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
+  for(const k of ['withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
   if(b.geodnatech_api_token!==undefined){const token=clean(b.geodnatech_api_token,300);if(token)await setSetting('geodnatech_api_token',token)}
   if(b.geodnatech_network_ids!==undefined){const ids=b.geodnatech_network_ids||{};const out={};for(const n of ['MTN','Airtel','Glo','9mobile']){const v=String(ids[n]??'').trim();if(v&&!/^\d{1,10}$/.test(v))throw new HttpError(400,'Network IDs must be numeric.');out[n]=v}await setSetting('geodnatech_network_ids',out)}
   if(b.withdrawal_amounts!==undefined){const list=Array.isArray(b.withdrawal_amounts)?b.withdrawal_amounts.map(Number):[];if(!list.length||list.length>8||list.some(v=>!Number.isSafeInteger(v)||v<1))throw new HttpError(400,'Enter 1 to 8 whole amounts, separated by commas.');await setSetting('withdrawal_amounts',[...new Set(list)].sort((x,y)=>x-y))}
@@ -124,7 +124,7 @@ router.post('/users/balance',wrap(async(req,res)=>{
   const id=String(req.body.userId||''),amount=Number(req.body.amount),note=clean(req.body.note,80);
   if(!isId(id)||!Number.isSafeInteger(amount)||amount===0)throw new HttpError(400,'Enter a user ID and non-zero whole-number amount.');
   const bal=await tx(async q=>{
-    const r=await q('UPDATE xf_users SET balance=GREATEST(0,balance+$2),task_balance=LEAST(task_balance,GREATEST(0,balance+$2)),total_earned=CASE WHEN $2>0 THEN total_earned+$2 ELSE total_earned END WHERE id=$1 RETURNING balance',[id,amount]);
+    const r=await q('UPDATE xf_users SET balance=GREATEST(0,balance+$2),total_earned=CASE WHEN $2>0 THEN total_earned+$2 ELSE total_earned END WHERE id=$1 RETURNING balance',[id,amount]);
     if(!r.rowCount)throw new HttpError(404,'User not found.');
     await q('INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,$2,$3,$4)',[id,amount>0?'Admin credit':'Admin balance adjustment',note||'Balance adjusted by admin',amount]);
     return Number(r.rows[0].balance);
@@ -282,7 +282,7 @@ router.post('/withdrawals/:id/review',wrap(async(req,res)=>{
       if(!r.rowCount)throw new HttpError(404,'Pending request not found (it may already be reviewed).');
       const row=r.rows[0];
       await q("UPDATE xf_withdrawals SET status='rejected',admin_note=$2,reviewed_at=NOW() WHERE id=$1",[row.id,note]);
-      await q('UPDATE xf_users SET balance=balance+$2,task_balance=task_balance+$3 WHERE id=$1',[row.user_id,row.amount,row.wallet==='task'?row.amount:0]);
+      await q('UPDATE xf_users SET balance=balance+$2 WHERE id=$1',[row.user_id,row.amount]);
       await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Withdrawal refunded',$2,$3)",[row.user_id,note||'Withdrawal rejected',row.amount]);
       return row;
     });

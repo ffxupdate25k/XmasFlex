@@ -50,7 +50,7 @@ async function pay(q, task, userId, submissionId) {
     try { await q("INSERT INTO xf_task_submissions(task_id,user_id,status,reviewed_at) VALUES($1,$2,'approved',NOW())", [task.id, userId]); }
     catch (e) { if (e.code === '23505') throw new HttpError(409, 'You already completed this task.'); throw e; }
   }
-  const up = await q('UPDATE xf_users SET balance=balance+$2,task_balance=task_balance+$2,total_earned=total_earned+$2,tasks_completed=array_append(tasks_completed,$3) WHERE id=$1 AND NOT ($3=ANY(tasks_completed)) RETURNING balance', [userId, task.reward, String(task.id)]);
+  const up = await q('UPDATE xf_users SET balance=balance+$2,total_earned=total_earned+$2,tasks_completed=array_append(tasks_completed,$3) WHERE id=$1 AND NOT ($3=ANY(tasks_completed)) RETURNING balance', [userId, task.reward, String(task.id)]);
   if (!up.rowCount) throw new HttpError(409, 'Task already claimed.');
   await q("INSERT INTO xf_activity(user_id,title,description,amount) VALUES($1,'Task reward',$2,$3)", [userId, task.title, task.reward]);
   const lim = Number(task.max_completions || 0);

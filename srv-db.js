@@ -66,14 +66,7 @@ async function init(){
  }
  for(const t of (await query('SELECT id,verify_type,link FROM xf_tasks')).rows){const c=categorizeTask(t);await query('UPDATE xf_tasks SET category=$2 WHERE id=$1 AND category<>$2',[t.id,c])}
  await query("UPDATE xf_broadcasts SET status='error' WHERE status='running'");
- const hasTaskBal=await query("SELECT 1 FROM information_schema.columns WHERE table_name='xf_users' AND column_name='task_balance'");
- if(!hasTaskBal.rowCount){
-  // one-time split: balance stays the total; task_balance is the part that came from tasks
-  await query(`ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS task_balance BIGINT NOT NULL DEFAULT 0;
-  UPDATE xf_users u SET task_balance=GREATEST(0,LEAST(u.balance,COALESCE((SELECT SUM(amount) FROM xf_activity a WHERE a.user_id=u.id AND a.title='Task reward'),0)))`);
- }
- await query("ALTER TABLE xf_withdrawals ADD COLUMN IF NOT EXISTS wallet TEXT NOT NULL DEFAULT 'main'");
- const defaults={task_withdrawals_enabled:true,main_withdrawals_enabled:true,maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
+ const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");
  const seeded=await query("SELECT 1 FROM xf_settings WHERE key='tasks_seeded'");
@@ -82,6 +75,14 @@ async function init(){
   if(!c.rows[0].n) await query('INSERT INTO xf_tasks(title,description,reward,task_type,verify_type,sort_order) VALUES ($1,$2,$3,$4,$5,1),($6,$7,$8,$9,$10,2)', ['Welcome to Xmas Flex','Explore your new rewards app.',25,'once','timer','Invite a friend','Invite at least one friend to Xmas Flex.',50,'referral','referral']);
   await query("INSERT INTO xf_settings(key,value) VALUES('tasks_seeded','true') ON CONFLICT(key) DO NOTHING");
  }
+ // One-time: every current task pays ₦50, and ₦50 per completed task is taken back from each user (never below 0).
+ await tx(async q=>{
+  const first=await q("INSERT INTO xf_settings(key,value) VALUES('task_reward_50_applied','true') ON CONFLICT(key) DO NOTHING RETURNING key");
+  if(!first.rowCount)return;
+  await q('UPDATE xf_tasks SET reward=50');
+  await q(`INSERT INTO xf_activity(user_id,title,description,amount) SELECT id,'Task reward correction',cardinality(tasks_completed)||' tasks x 50',-LEAST(balance,50*cardinality(tasks_completed)) FROM xf_users WHERE cardinality(tasks_completed)>0 AND balance>0`);
+  await q('UPDATE xf_users SET balance=GREATEST(0,balance-50*cardinality(tasks_completed)),total_earned=GREATEST(0,total_earned-50*cardinality(tasks_completed)) WHERE cardinality(tasks_completed)>0');
+ });
 }
 async function setting(k,d=null){const r=await query('SELECT value FROM xf_settings WHERE key=$1',[k]);return r.rowCount?r.rows[0].value:d;}
 async function setSetting(k,v){await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,JSON.stringify(v)]);}

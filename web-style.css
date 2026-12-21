@@ -159,3 +159,19 @@ textarea.adm-in{min-height:96px;resize:vertical}
 @media(max-width:370px){.contest-table-head,.contest-table-row{grid-template-columns:25px minmax(0,1.1fr) 54px 58px;padding-left:6px;padding-right:6px}.contest-podium{gap:4px}.podium-slot{padding-left:3px;padding-right:3px}}
 @media(prefers-reduced-motion:reduce){.snow-scene:before,.snow-scene:after{animation:none}}
 .contest-eligibility{margin:10px 0;padding:13px 14px;border-radius:14px;border:1px solid #d7b84e66;background:linear-gradient(120deg,#123e2a,#0b2f20);color:#f5e7b6;font-size:12px;line-height:1.5}.contest-eligibility b{color:#ffdf68;font-size:14px}
+
+/* redesign */
+.net-img{width:56px;height:56px;border-radius:50%;background:#fff;justify-self:center}
+.network img{display:block;width:44px;height:44px;border-radius:50%;margin:0 auto 4px;background:#fff}
+.network span{font-size:11px}
+.dashboard-balance{position:relative;overflow:hidden;margin-top:0}
+.dashboard-balance::after{content:"";position:absolute;inset:0 auto 0 -40%;width:28%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);transform:skewX(-20deg);animation:shine 3.5s ease-in-out infinite;pointer-events:none}
+@keyframes shine{60%,to{left:130%}}
+@media (prefers-reduced-motion:reduce){.dashboard-balance::after{display:none}}
+.home-bonanza{display:grid;gap:8px;width:100%;margin:12px 0;padding:13px;border:0;border-radius:20px;background:#211454;color:#fff;text-align:center;font:inherit}
+.home-bonanza>strong{font-size:22px;color:#ffd35c}
+.hb-top{display:flex;justify-content:space-between;align-items:center;font-size:12px}.hb-top em{font-style:normal;color:#9ff0e0}
+.hb-prizes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:11px}.hb-prizes>span{border:1px solid #6d5ab8;border-radius:12px;padding:6px}.hb-prizes b{display:block;font-size:14px}
+#home .welcome{margin:8px 0;align-items:center}#home .welcome h1{font-size:18px;margin:0}#home .welcome p{font-size:12px;margin:2px 0 0}#home .welcome .avatar{width:40px;height:40px;flex:0 0 40px}
+.channel-head{text-align:center}#channelLogo{width:76px;height:76px;margin:0 auto 10px;border-radius:20px;overflow:hidden;display:grid;place-items:center;font-size:36px;color:#fff;background:linear-gradient(135deg,#38208c,#6d3df0)}#channelLogo img{width:100%;height:100%;object-fit:cover}
+#channels .sub{text-align:center}#channels .channel-item+.channel-item{margin-top:10px}

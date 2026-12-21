@@ -8,7 +8,8 @@ function applyTheme(theme){document.documentElement.dataset.theme=theme;try{loca
 function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
 
 /* ---------- loading screen photo ---------- */
-function showLoaderPhoto(src){const core=$('loaderCore');if(!core||!src||!/^data:image\/(jpeg|png|webp);base64,/i.test(src))return;core.textContent='';const im=document.createElement('img');im.src=src;im.alt='';im.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';core.appendChild(im)}
+function showChannelLogo(src){const el=$('channelLogo');if(el&&/^data:image\/(jpeg|png|webp);base64,/i.test(src||''))el.innerHTML=`<img src="${src}" alt="">`}
+function showLoaderPhoto(src){showChannelLogo(src);const core=$('loaderCore');if(!core||!src||!/^data:image\/(jpeg|png|webp);base64,/i.test(src))return;core.textContent='';const im=document.createElement('img');im.src=src;im.alt='';im.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';core.appendChild(im)}
 try{showLoaderPhoto(localStorage.getItem('xf-loader-photo')||'')}catch{} // last photo is shown immediately, before the server answers
 
 /* ---------- navigation ---------- */
@@ -64,6 +65,7 @@ async function refresh(){
   const d=await api('/me');state.user=d.user;state.admin=Boolean(d.isAdmin);const u=d.user;
   const loaderPhoto=d.settings.loading_profile_photo||'';try{loaderPhoto?localStorage.setItem('xf-loader-photo',loaderPhoto):localStorage.removeItem('xf-loader-photo')}catch{}showLoaderPhoto(loaderPhoto);state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
   const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
+  loadHomeBonanza();
   $('balance').textContent=money(u.balance);$('earned').textContent=money(u.totalEarned);
   $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
   $('qualifiedCount').textContent=u.referrals;$('inviteQualified').textContent=u.referrals;
@@ -78,7 +80,7 @@ async function refresh(){
   $('profileJoined').textContent=u.joinedAt?new Date(u.joinedAt).toLocaleDateString():'—';
   $('profileInviter').textContent=u.invitedBy||'—';
   $('welcomeName').textContent=u.username||u.firstName||'friend';
-  const initial=(u.firstName||u.username||'U').charAt(0).toUpperCase();[ $('homeAvatar'),$('profileAvatar'),$('homeProfileAvatar') ].forEach(el=>{el.textContent=initial;if(u.photoUrl&&/^https:\/\//i.test(u.photoUrl)){el.innerHTML=`<img src="${esc(u.photoUrl)}" alt="Profile picture" referrerpolicy="no-referrer">`;el.classList.add('has-photo')}else{el.classList.remove('has-photo')}});$('homeProfileName').textContent=[u.firstName,u.lastName].filter(Boolean).join(' ')||u.username||'Your profile';$('homeProfileMeta').textContent='@'+(u.username||'xmasflex_user')+' · View profile';
+  const initial=(u.firstName||u.username||'U').charAt(0).toUpperCase();[ $('homeAvatar'),$('profileAvatar') ].forEach(el=>{el.textContent=initial;if(u.photoUrl&&/^https:\/\//i.test(u.photoUrl)){el.innerHTML=`<img src="${esc(u.photoUrl)}" alt="Profile picture" referrerpolicy="no-referrer">`;el.classList.add('has-photo')}else{el.classList.remove('has-photo')}});
   $('welcomeText').textContent=d.settings.welcome||'Small tasks. Real airtime. Stay connected.';
   $('brandName').textContent=d.settings.appName||'Xmas Flex';state.channels=d.settings.requiredChannels||[];
   $('withdrawBalance').textContent=money(u.balance);$('minimumWithdrawalText').textContent=money(d.settings.minimumWithdrawal||300);$('withdrawalClosed').classList.toggle('hidden',d.settings.withdrawalsEnabled!==false);$('walletForm').classList.toggle('hidden',d.settings.withdrawalsEnabled===false);const cooldown=Number(d.settings.withdrawalCooldownMinutes||0);$('withdrawCooldownHint').classList.toggle('hidden',cooldown<=0);$('withdrawCooldownHint').textContent=cooldown>0?`Withdrawal cooldown: one request every ${cooldown} minute${cooldown===1?'':'s'}.`:'';
@@ -90,9 +92,9 @@ async function refresh(){
   $('profileAdminBtn').classList.toggle('hidden',!d.isAdmin);
   drawNotif();
 }
-function renderNetworks(){ $('networks').innerHTML=['MTN','Airtel','Glo','9mobile'].map(n=>`<button class="network ${state.selectedNetwork===n?'selected':''}" data-net="${n}">${n}</button>`).join('');document.querySelectorAll('[data-net]').forEach(b=>b.onclick=()=>{state.selectedNetwork=b.dataset.net;renderNetworks()});}
+function renderNetworks(){ $('networks').innerHTML=['MTN','Airtel','Glo','9mobile'].map(n=>`<button class="network ${state.selectedNetwork===n?'selected':''}" data-net="${n}"><img src="web-logo-${n.toLowerCase()}.png" alt="${n}"><span>${n}</span></button>`).join('');document.querySelectorAll('[data-net]').forEach(b=>b.onclick=()=>{state.selectedNetwork=b.dataset.net;renderNetworks()});}
 function renderAmounts(){ $('amounts').innerHTML=[300,500,1000,2000,5000].map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);renderAmounts()});}
-function renderChannels(list){$('channelList').innerHTML=list.map((c,i)=>{const link=c.inviteLink||(c.username?'https://t.me/'+String(c.username).replace(/^@/,''):'');return `<div class="item channel-item"><div class="itemicon">${c.joined?'✓':'➤'}</div><div class="grow"><b>${esc(c.title||'Channel')}</b><div class="muted">${c.joined?'<span class=\"channel-verified\">✓ Verified — joined</span>':'Not joined yet'}</div></div>${!c.joined&&link?`<button class="btn small secondary" data-join="${esc(link)}">Join</button>`:!c.joined?'<span class="pill">Ask admin for link</span>':'<span class="pill">Verified</span>'}</div>`}).join('')||'<div class="empty">No channels configured.</div>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>openTg(b.dataset.join))}
+function renderChannels(list){$('channelList').innerHTML=list.map((c,i)=>{const link=c.inviteLink||(c.username?'https://t.me/'+String(c.username).replace(/^@/,''):'');return `<div class="item channel-item"><div class="itemicon">${c.joined?'✓':'➤'}</div><div class="grow"><b>${esc(c.title||'Channel')}</b><div class="muted">${c.username?esc('@'+String(c.username).replace(/^@/,''))+'<br>':''}${c.joined?'<span class=\"channel-verified\">✓ Verified — joined</span>':'Not joined yet'}</div></div>${!c.joined&&link?`<button class="btn small secondary" data-join="${esc(link)}">Join</button>`:!c.joined?'<span class="pill">Ask admin for link</span>':'<span class="pill">Verified</span>'}</div>`}).join('')||'<div class="empty">No channels configured.</div>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>openTg(b.dataset.join))}
 
 /* ---------- Telegram helpers ---------- */
 function openTg(url){try{if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,'_blank','noopener')}catch{window.open(url,'_blank','noopener')}}
@@ -129,6 +131,7 @@ async function toggleNotifications(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.user)api('/notifications').then(s=>{state.notif=s;drawNotif()}).catch(()=>{})});
 
+async function loadHomeBonanza(){try{const d=await api('/contest');$('hbStatus').textContent=d.active?'● Live':'Xmas edition';$('hbRank').textContent=d.me?.rank?'Your rank #'+d.me.rank:'Your rank —'}catch{}}
 async function loadBonanza(){
  try{
   const d=await api('/contest'),board=d.board||[],prizes=[5000,3000,1000,200,200,200,200,200,200,200];
@@ -190,7 +193,6 @@ $('shareRef').onclick=()=>{
 };
 $('walletGetAirtime').onclick=()=>{document.querySelector('[data-wallet-tab="payouts"]').click();$('walletForm').scrollIntoView({behavior:'smooth'})};
 $('logoutBtn').onclick=()=>{if(tg?.close)tg.close();else location.reload()};
-$('channelLogout').onclick=()=>{if(tg?.close)tg.close();};
 // Recheck the gate periodically so an admin removing a required channel releases already-gated users.
 setInterval(async()=>{if(!state.gated)return;try{const v=await api('/enter','POST',{});if(v.ok){setGated(false);toast('Channel requirements updated. Welcome back!');nav('home');refresh().catch(()=>{});loadTasks().catch(()=>{})}else renderChannels(v.channels||[])}catch{}},12000);
 

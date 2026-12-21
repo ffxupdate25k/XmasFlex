@@ -66,6 +66,10 @@ async function init(){
  }
  for(const t of (await query('SELECT id,verify_type,link FROM xf_tasks')).rows){const c=categorizeTask(t);await query('UPDATE xf_tasks SET category=$2 WHERE id=$1 AND category<>$2',[t.id,c])}
  await query("UPDATE xf_broadcasts SET status='error' WHERE status='running'");
+ await query(`ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS last_ip TEXT NOT NULL DEFAULT '';
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS ban_reason TEXT NOT NULL DEFAULT '';
+ ALTER TABLE xf_users ADD COLUMN IF NOT EXISTS multi_exempt BOOLEAN NOT NULL DEFAULT FALSE;
+ CREATE TABLE IF NOT EXISTS xf_devices(device_id TEXT NOT NULL,user_id BIGINT NOT NULL,ip TEXT NOT NULL DEFAULT '',first_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(device_id,user_id));`);
  const defaults={maintenance:false,referral_bonus:50,daily_withdrawal_limit:5000,minimum_withdrawal:300,minimum_tasks:0,withdrawal_cooldown_minutes:0,withdrawals_enabled:true,contest_active:false,contest_started_at:null,contest_ended_at:null,welcome_text:'Earn airtime by completing tasks and inviting friends.',app_name:'Xmas Flex',required_channels:[],referral_mode:'one',referral_step1_bonus:25,referral_step2_bonus:25,referral_tasks_required:3};
  for(const [k,v] of Object.entries(defaults)) await query('INSERT INTO xf_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',[k,JSON.stringify(v)]);
  await query("UPDATE xf_settings SET value='\"Xmas Flex\"'::jsonb WHERE key='app_name' AND value='\"Revolt Airtime\"'::jsonb");

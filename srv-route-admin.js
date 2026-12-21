@@ -103,7 +103,7 @@ router.get('/users',wrap(async(req,res)=>{
   const offset=Math.max(0,Number(req.query.offset)||0);
   const where=`WHERE ($1='' OR id::text ILIKE '%'||$1||'%' OR username ILIKE '%'||$1||'%' OR first_name ILIKE '%'||$1||'%') ${filter}`;
   const [r,c]=await Promise.all([
-    query(`SELECT id,first_name,last_name,username,balance,total_earned,referrals,banned,created_at,last_seen FROM xf_users ${where} ORDER BY ${sort} LIMIT 25 OFFSET $2`,[q,offset]),
+    query(`SELECT id,first_name,last_name,username,balance,total_earned,referrals,banned,ban_reason,created_at,last_seen FROM xf_users ${where} ORDER BY ${sort} LIMIT 25 OFFSET $2`,[q,offset]),
     query(`SELECT COUNT(*)::int n FROM xf_users ${where}`,[q])]);
   res.json({users:r.rows,total:c.rows[0].n});
 }));
@@ -117,7 +117,10 @@ router.get('/users/:id',wrap(async(req,res)=>{
     query('SELECT id,network,phone,amount,status,created_at FROM xf_withdrawals WHERE user_id=$1 ORDER BY id DESC LIMIT 10',[u.id]),
     u.referred_by?query('SELECT id,first_name,username FROM xf_users WHERE id=$1',[u.referred_by]):{rows:[]},
     query('SELECT 1 FROM xf_admins WHERE id=$1',[u.id])]);
-  res.json({user:{...u,balance:Number(u.balance),total_earned:Number(u.total_earned),tasks_completed:u.tasks_completed.length},activities:acts.rows,withdrawals:ws.rows,inviter:inv.rows[0]||null,
+  const [dev,sameIp]=await Promise.all([
+    query('SELECT DISTINCT u2.id,u2.first_name FROM xf_devices a JOIN xf_devices b ON b.device_id=a.device_id AND b.user_id<>a.user_id JOIN xf_users u2 ON u2.id=b.user_id WHERE a.user_id=$1 LIMIT 20',[u.id]),
+    u.last_ip?query('SELECT id,first_name FROM xf_users WHERE last_ip=$1 AND id<>$2 LIMIT 20',[u.last_ip,u.id]):{rows:[]}]);
+  res.json({sameDevice:dev.rows,sameIp:sameIp.rows,user:{...u,balance:Number(u.balance),total_earned:Number(u.total_earned),tasks_completed:u.tasks_completed.length},activities:acts.rows,withdrawals:ws.rows,inviter:inv.rows[0]||null,
     isAdmin:adm.rowCount>0||cfg.ADMIN_IDS.includes(String(u.id)),isEnvAdmin:cfg.ADMIN_IDS.includes(String(u.id))});
 }));
 router.post('/users/balance',wrap(async(req,res)=>{
@@ -136,7 +139,7 @@ router.post('/users/:id/ban',wrap(async(req,res)=>{
   if(!isId(req.params.id))throw new HttpError(400,'Invalid user ID.');
   const banned=!!req.body.banned;
   if(banned&&(String(req.user.id)===req.params.id||cfg.ADMIN_IDS.includes(req.params.id)))throw new HttpError(400,'You cannot ban an admin account.');
-  const r=await query('UPDATE xf_users SET banned=$2 WHERE id=$1 RETURNING id,banned',[req.params.id,banned]);
+  const r=await query("UPDATE xf_users SET banned=$2::boolean,ban_reason='',multi_exempt=(multi_exempt OR NOT $2::boolean) WHERE id=$1 RETURNING id,banned",[req.params.id,banned]);
   if(!r.rowCount)throw new HttpError(404,'User not found.');
   await audit(req.user.id,banned?'User banned':'User unbanned','user '+req.params.id);res.json({ok:true,user:r.rows[0]});
 }));

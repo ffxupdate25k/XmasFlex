@@ -22,6 +22,17 @@ async function auth(req,res,next){try{
   req.user=u;req.tgUser=tg;req.isEnvAdmin=cfg.ADMIN_IDS.includes(id);
   req.isAdmin=req.isEnvAdmin||(await query('SELECT 1 FROM xf_admins WHERE id=$1',[id])).rowCount>0;
   if(!req.isAdmin&&await setting('maintenance',false))throw new HttpError(503,'Xmas Flex is under maintenance. Please check back soon.');
+  // One account per device: the first account seen on a device keeps it, later ones are banned.
+  // IP is only recorded for the admin: many people share one mobile network IP, so it never bans by itself.
+  const ip=String(req.ip||'').slice(0,64),device=String(req.headers['x-device-id']||'');
+  await query('UPDATE xf_users SET last_ip=$2 WHERE id=$1',[id,ip]);
+  if(!req.isAdmin&&/^[a-f0-9-]{16,64}$/i.test(device)){
+    await query('INSERT INTO xf_devices(device_id,user_id,ip) VALUES($1,$2,$3) ON CONFLICT(device_id,user_id) DO UPDATE SET ip=EXCLUDED.ip',[device,id,ip]);
+    if(!u.banned&&!u.multi_exempt){
+      const first=(await query('SELECT user_id FROM xf_devices WHERE device_id=$1 ORDER BY first_seen,user_id LIMIT 1',[device])).rows[0];
+      if(String(first.user_id)!==id){await query("UPDATE xf_users SET banned=TRUE,ban_reason=$2 WHERE id=$1",[id,'Multiple accounts on one device (first account: '+first.user_id+')']);u.banned=true}
+    }
+  }
   if(req.user.banned)throw new HttpError(403,'Your account is restricted.');
   next();
 }catch(e){next(e)}}

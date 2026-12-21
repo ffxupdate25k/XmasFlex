@@ -67,7 +67,7 @@ async function refresh(){
   const loaderPhoto=d.settings.loading_profile_photo||'';try{loaderPhoto?localStorage.setItem('xf-loader-photo',loaderPhoto):localStorage.removeItem('xf-loader-photo')}catch{}showLoaderPhoto(loaderPhoto);state.referral=d.settings.referral;state.notif=d.notifications;state.withdrawalsEnabled=d.settings.withdrawalsEnabled!==false;
   const rt=referralTexts(d.settings.referral,d.settings.referralBonus);
   loadHomeBonanza();
-  state.bal={main:u.mainBalance,task:u.taskBalance};state.open={main:d.settings.mainWithdrawals,task:d.settings.taskWithdrawals};paintBalance();$('earned').textContent=money(u.totalEarned);
+  state.bal={main:u.mainBalance,task:u.taskBalance};state.amounts=d.settings.withdrawalAmounts;renderAmounts();state.open={main:d.settings.mainWithdrawals,task:d.settings.taskWithdrawals};paintBalance();$('earned').textContent=money(u.totalEarned);
   $('refsCount').textContent=u.invited;$('inviteCount').textContent=u.invited;
   $('qualifiedCount').textContent=u.referrals;$('inviteQualified').textContent=u.referrals;
   $('earnedSmall').textContent=money(u.totalEarned);$('walletEarned').textContent=money(u.totalEarned);
@@ -106,7 +106,7 @@ function spinBalance(dir){const c=$('balCard');if(c.classList.contains('spin')||
   document.querySelectorAll('.bal-dots button').forEach((b,i)=>b.onclick=()=>{if((i===1)!==(state.side==='task'))spinBalance(1)});
   document.querySelectorAll('[data-wallet]').forEach(b=>b.onclick=()=>{state.wallet=b.dataset.wallet;paintBalance()})}
 function renderNetworks(){ $('networks').innerHTML=['MTN','Airtel','Glo','9mobile'].map(n=>`<button class="network ${state.selectedNetwork===n?'selected':''}" data-net="${n}"><img src="web-logo-${n.toLowerCase()}.png" alt="${n}"><span>${n}</span></button>`).join('');document.querySelectorAll('[data-net]').forEach(b=>b.onclick=()=>{state.selectedNetwork=b.dataset.net;renderNetworks()});}
-function renderAmounts(){ $('amounts').innerHTML=[300,500,1000,2000,5000].map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);renderAmounts()});}
+function renderAmounts(){ $('amounts').innerHTML=(state.amounts||[300,500,1000,2000,5000]).map(n=>`<button class="amount ${state.selectedAmount===n?'selected':''}" data-amount="${n}">₦${n.toLocaleString()}</button>`).join('');document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{state.selectedAmount=Number(b.dataset.amount);renderAmounts()});}
 function renderChannels(list){$('channelList').innerHTML=list.map((c,i)=>{const link=c.inviteLink||(c.username?'https://t.me/'+String(c.username).replace(/^@/,''):'');return `<div class="item channel-item"><div class="itemicon">${c.joined?'✓':'➤'}</div><div class="grow"><b>${esc(c.title||'Channel')}</b><div class="muted">${c.username?esc('@'+String(c.username).replace(/^@/,''))+'<br>':''}${c.joined?'<span class=\"channel-verified\">✓ Verified — joined</span>':'Not joined yet'}</div></div>${!c.joined&&link?`<button class="btn small secondary" data-join="${esc(link)}">Join</button>`:!c.joined?'<span class="pill">Ask admin for link</span>':'<span class="pill">Verified</span>'}</div>`}).join('')||'<div class="empty">No channels configured.</div>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>openTg(b.dataset.join))}
 
 /* ---------- Telegram helpers ---------- */

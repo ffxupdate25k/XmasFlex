@@ -30,7 +30,7 @@ router.get('/overview',wrap(async(req,res)=>{
 }));
 
 // ---------- Settings ----------
-const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','task_withdrawals_enabled','main_withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message','loading_profile_photo'];
+const SETTING_KEYS=['referral_mode','referral_bonus','referral_step1_bonus','referral_step2_bonus','referral_tasks_required','daily_withdrawal_limit','minimum_withdrawal','withdrawal_amounts','minimum_tasks','withdrawal_cooldown_minutes','withdrawals_enabled','task_withdrawals_enabled','main_withdrawals_enabled','maintenance','welcome_text','app_name','withdrawal_fee_percent','geodnatech_network_ids','contest_active','contest_started_at','contest_ended_at','start_message','referral_message','withdrawal_message','task_approved_message','loading_profile_photo'];
 router.get('/settings',wrap(async(req,res)=>{const o={};for(const k of SETTING_KEYS)o[k]=await setting(k);const defaults={MTN:'1',Glo:'2','9mobile':'3',Airtel:'4'};o.geodnatech_network_ids={...defaults,...(o.geodnatech_network_ids||{})};o.geodnatech_token_set=!!(await setting('geodnatech_api_token',''));o.geodnatech_api_token='';res.json(o)}));
 router.post('/settings',wrap(async(req,res)=>{
   const b=req.body||{};
@@ -40,6 +40,7 @@ router.post('/settings',wrap(async(req,res)=>{
   for(const k of ['withdrawals_enabled','task_withdrawals_enabled','main_withdrawals_enabled','maintenance'])if(b[k]!==undefined)await setSetting(k,!!b[k]);
   if(b.geodnatech_api_token!==undefined){const token=clean(b.geodnatech_api_token,300);if(token)await setSetting('geodnatech_api_token',token)}
   if(b.geodnatech_network_ids!==undefined){const ids=b.geodnatech_network_ids||{};const out={};for(const n of ['MTN','Airtel','Glo','9mobile']){const v=String(ids[n]??'').trim();if(v&&!/^\d{1,10}$/.test(v))throw new HttpError(400,'Network IDs must be numeric.');out[n]=v}await setSetting('geodnatech_network_ids',out)}
+  if(b.withdrawal_amounts!==undefined){const list=Array.isArray(b.withdrawal_amounts)?b.withdrawal_amounts.map(Number):[];if(!list.length||list.length>8||list.some(v=>!Number.isSafeInteger(v)||v<1))throw new HttpError(400,'Enter 1 to 8 whole amounts, separated by commas.');await setSetting('withdrawal_amounts',[...new Set(list)].sort((x,y)=>x-y))}
   if(b.welcome_text!==undefined)await setSetting('welcome_text',clean(b.welcome_text,500));
   if(b.loading_profile_photo!==undefined){const photo=String(b.loading_profile_photo||'');if(photo&&(!/^data:image\/(jpeg|png|webp);base64,/i.test(photo)||photo.length>900000))throw new HttpError(400,'Loading photo must be a JPG, PNG or WebP image under 650 KB.');await setSetting('loading_profile_photo',photo)}
   for(const k of ['start_message','referral_message','withdrawal_message','task_approved_message'])if(b[k]!==undefined)await setSetting(k,String(b[k]).slice(0,1500));

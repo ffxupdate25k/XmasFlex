@@ -210,3 +210,9 @@ textarea.adm-in{min-height:96px;resize:vertical}
 @keyframes toastpop{from{opacity:0;transform:translateY(30px) scale(.85)}}
 @keyframes toastglow{50%{box-shadow:0 0 20px 4px #ffd35c99}}
 @media (prefers-reduced-motion:reduce){#toast,.orbit-logo::after{animation:none}.orbit-logo::after{display:none}}
+/* loading animation */
+.xf-load{display:flex;justify-content:center;gap:10px;padding:34px 0}
+.xf-load i{width:14px;height:14px;border-radius:50%;background:#e5343f;animation:xfbounce .9s ease-in-out infinite}
+.xf-load i:nth-child(2){background:#ffd35c;animation-delay:.15s}.xf-load i:nth-child(3){background:#1fbf66;animation-delay:.3s}
+@keyframes xfbounce{40%{transform:translateY(-14px) scale(1.15);box-shadow:0 0 14px currentColor}}
+@media (prefers-reduced-motion:reduce){.xf-load i{animation:none}}

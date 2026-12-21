@@ -28,7 +28,7 @@ async function show(id){
   last=id;
   document.querySelectorAll('[data-atab]').forEach(b=>{const on=b.dataset.atab===id;b.classList.toggle('on',on);if(on)b.scrollIntoView({inline:'center',block:'nearest'})});
   const box=document.createElement('div'); // fresh box so a slow old tab can't overwrite a newer one
-  box.innerHTML='<div class="empty">Loading…</div>';
+  box.innerHTML='<div class="xf-load" role="status" aria-label="Loading"><i></i><i></i><i></i></div>';
   document.getElementById('admPanel').replaceChildren(box);
   try{await TABS.find(t=>t[0]===id)[2].render(box)}catch(e){box.innerHTML=`<div class="card empty">${esc(e.message)}</div>`}
 }

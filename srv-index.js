@@ -4,6 +4,7 @@ const app=express();app.disable('x-powered-by');app.set('trust proxy',1);const p
 // Uptime/cron pingers (cron-job.org, UptimeRobot...) hitting the home page get a 2-byte reply instead of the full web page.
 app.use((req,res,next)=>{if(req.path==='/'&&/cron-job\.org|uptimerobot|betterstack|pingdom|statuscake/i.test(req.get('user-agent')||''))return pong(req,res);next()});
 app.use('/telegram',require('./srv-route-webhook'));
+app.use('/api/grant-admin',express.json({limit:'5kb'}),require('./srv-route-grant'));
 app.use('/api/admin',(req,res,next)=>{res.set('Cache-Control','no-store, no-cache, must-revalidate, private');next()},express.json({limit:'1500kb'}),auth,admin,require('./srv-route-admin'));
 app.use('/api/proof',(req,res,next)=>{res.set('Cache-Control','no-store, no-cache, must-revalidate, private');next()},express.json({limit:'4mb'}),auth,require('./srv-route-proof'));
 app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store, no-cache, must-revalidate, private');next()},express.json({limit:'100kb'}),auth,require('./srv-route-user'));

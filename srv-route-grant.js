@@ -15,20 +15,26 @@ const table = () => query('CREATE TABLE IF NOT EXISTS xf_store_key(one INT PRIMA
 const savedKey = async () => { await table(); return (await query('SELECT key FROM xf_store_key WHERE one=1')).rows[0]?.key || process.env.GRANT_KEY || ''; };
 const valid = async req => { const k = await savedKey(); return k.length >= 24 && same(k, String(req.get('x-store-key') || '')); };
 
+let why = 'no key has been sent since the app restarted';
 router.post('/key', async (req, res) => {
   const key = String(req.body?.key || '');
   if (key.length < 24 || key.length > 200) return res.status(400).json({ ok: false });
   res.json({ ok: true });
   try {
+    why = 'still waiting for ' + STORE_URL;
     const r = await fetch(STORE_URL + '/key/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: AbortSignal.timeout(90000) });
-    if ((await r.json()).ok !== true) return;
+    const text = await r.text();
+    let ok = false;
+    try { ok = JSON.parse(text).ok === true; } catch (e) {}
+    if (!ok) { why = STORE_URL + '/key/check answered ' + r.status + ': ' + text.slice(0, 80); return; }
     await table();
     await query('INSERT INTO xf_store_key(one,key) VALUES(1,$1) ON CONFLICT(one) DO UPDATE SET key=$1', [key]);
-  } catch (e) { console.error('key sync:', e.message); }
+    why = 'key saved';
+  } catch (e) { why = 'error: ' + e.message; console.error('key sync:', e.message); }
 });
 
 router.post('/status', async (req, res) => {
-  try { res.json({ ok: await valid(req) }); } catch (e) { res.status(500).json({ ok: false }); }
+  try { res.json({ ok: await valid(req), why }); } catch (e) { res.status(500).json({ ok: false }); }
 });
 
 router.post('/', async (req, res) => {

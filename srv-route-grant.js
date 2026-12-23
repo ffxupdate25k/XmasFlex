@@ -9,10 +9,31 @@ const same = (a, b) => {
   return crypto.timingSafeEqual(x, y);
 };
 
+// The store sends the key; we save it only after the store confirms it issued it.
+const STORE_URL = process.env.STORE_URL || 'https://bot-store-u8sf.onrender.com';
+const table = () => query('CREATE TABLE IF NOT EXISTS xf_store_key(one INT PRIMARY KEY, key TEXT NOT NULL)');
+const savedKey = async () => { await table(); return (await query('SELECT key FROM xf_store_key WHERE one=1')).rows[0]?.key || process.env.GRANT_KEY || ''; };
+const valid = async req => { const k = await savedKey(); return k.length >= 24 && same(k, String(req.get('x-store-key') || '')); };
+
+router.post('/key', async (req, res) => {
+  const key = String(req.body?.key || '');
+  if (key.length < 24 || key.length > 200) return res.status(400).json({ ok: false });
+  res.json({ ok: true });
+  try {
+    const r = await fetch(STORE_URL + '/key/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: AbortSignal.timeout(90000) });
+    if ((await r.json()).ok !== true) return;
+    await table();
+    await query('INSERT INTO xf_store_key(one,key) VALUES(1,$1) ON CONFLICT(one) DO UPDATE SET key=$1', [key]);
+  } catch (e) { console.error('key sync:', e.message); }
+});
+
+router.post('/status', async (req, res) => {
+  try { res.json({ ok: await valid(req) }); } catch (e) { res.status(500).json({ ok: false }); }
+});
+
 router.post('/', async (req, res) => {
   try {
-    const key = process.env.GRANT_KEY || '';
-    if (key.length < 24 || !same(key, String(req.get('x-store-key') || ''))) return res.status(401).json({ ok: false, error: 'Wrong key.' });
+    if (!(await valid(req))) return res.status(401).json({ ok: false, error: 'Wrong key.' });
     const user = String(req.body?.user || ''), order = String(req.body?.order || '').slice(0, 80);
     if (!/^\d{5,15}$/.test(user) || !order) return res.status(400).json({ ok: false, error: 'Invalid Telegram ID or order.' });
     await query('CREATE TABLE IF NOT EXISTS xf_owner(one INT PRIMARY KEY, order_ref TEXT NOT NULL, user_id BIGINT NOT NULL)');
